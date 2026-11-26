@@ -265,9 +265,39 @@ pub fn import_json(text: &str) -> Result<(BTreeMap<String, Value>, Vec<String>),
     Ok((ok, errors))
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+struct OriginalCap {
+    value: i64,
+}
+
+fn read_framerate_cap(settings_file: &Path) -> Option<i64> {
+    let text = std::fs::read_to_string(settings_file).ok()?;
+    let re = regex::Regex::new(r#"<int name="FramerateCap">(-?\d+)</int>"#).ok()?;
+    re.captures(&text)?[1].parse().ok()
+}
+
+/// Applies the profile's FPS cap. The user's own value is remembered in
+/// `state_file` the first time it is overridden and restored when `fps` is 0.
+pub fn apply_framerate_cap(settings_file: &Path, state_file: &Path, fps: u32) -> anyhow::Result<()> {
+    if fps > 0 {
+        if !state_file.exists() {
+            if let Some(value) = read_framerate_cap(settings_file) {
+                std::fs::write(state_file, serde_json::to_vec(&OriginalCap { value })?)?;
+            }
+        }
+        return write_framerate_cap(settings_file, fps as i64);
+    }
+    if let Ok(text) = std::fs::read_to_string(state_file) {
+        let original: OriginalCap = serde_json::from_str(&text)?;
+        write_framerate_cap(settings_file, original.value)?;
+        std::fs::remove_file(state_file)?;
+    }
+    Ok(())
+}
+
 /// Sets the in-game "Maximum Frame Rate" in GlobalBasicSettings_13.xml.
 /// This is the supported way to raise the cap now that the FPS flag is ignored.
-pub fn write_framerate_cap(settings_file: &Path, fps: u32) -> anyhow::Result<()> {
+fn write_framerate_cap(settings_file: &Path, fps: i64) -> anyhow::Result<()> {
     let text = match std::fs::read_to_string(settings_file) {
         Ok(t) => t,
         Err(_) => {
@@ -318,8 +348,13 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("gbs.xml");
         std::fs::write(&f, "<roblox><Item><Properties><int name=\"FramerateCap\">60</int></Properties></Item></roblox>").unwrap();
-        write_framerate_cap(&f, 240).unwrap();
+        let state = dir.join("orig.json");
+        apply_framerate_cap(&f, &state, 240).unwrap();
         assert!(std::fs::read_to_string(&f).unwrap().contains(">240<"));
+        apply_framerate_cap(&f, &state, 144).unwrap();
+        apply_framerate_cap(&f, &state, 0).unwrap();
+        assert!(std::fs::read_to_string(&f).unwrap().contains(">60<"), "original cap restored");
+        assert!(!state.exists());
         std::fs::remove_dir_all(dir).ok();
     }
 

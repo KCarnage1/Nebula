@@ -95,10 +95,25 @@ fn custom_editor(app: &mut App, ui: &mut Ui) {
         egui::Grid::new("custom-flags").num_columns(4).spacing([12.0, 6.0]).striped(true).show(ui, |ui| {
             for (name, value) in &entries {
                 ui.label(RichText::new(name).monospace().color(pal.text));
-                let mut text = fflags::display_value(value);
+                let mut text = match &app.flags.editing {
+                    Some((n, t)) if n == name => t.clone(),
+                    _ => fflags::display_value(value),
+                };
                 let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(140.0));
                 if r.changed() {
-                    update = Some((name.clone(), fflags::parse_value(name, &text)));
+                    // Only valid values replace the saved one; the text box keeps what is typed.
+                    let parsed = fflags::parse_value(name, &text);
+                    match fflags::validate(name, &parsed) {
+                        Ok(()) => {
+                            update = Some((name.clone(), parsed));
+                            app.flags.error = None;
+                        }
+                        Err(e) => app.flags.error = Some(e),
+                    }
+                    app.flags.editing = Some((name.clone(), text));
+                }
+                if r.lost_focus() {
+                    app.flags.editing = None;
                 }
                 match fflags::lookup(name) {
                     Some(d) => allow_badge(ui, &pal, d.allow),

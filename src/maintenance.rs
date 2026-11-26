@@ -135,8 +135,14 @@ pub fn begin_launch(profile: &str, version: &str) {
     let _ = config::save_json(&pending_path(), &p);
 }
 
-pub fn mark_healthy(store: &ProfileStore) {
-    let snap = Snapshot { created: Some(chrono::Local::now()), reason: "last known good".into(), profiles: store.profiles.clone() };
+/// Records `launched` (the exact profile that just started cleanly) as known good.
+pub fn mark_healthy(launched: &Profile) {
+    let mut profiles = last_known_good().map(|s| s.profiles).unwrap_or_default();
+    match profiles.iter_mut().find(|p| p.name == launched.name) {
+        Some(p) => *p = launched.clone(),
+        None => profiles.push(launched.clone()),
+    }
+    let snap = Snapshot { created: Some(chrono::Local::now()), reason: "last known good".into(), profiles };
     let _ = config::save_json(&last_good_path(), &snap);
     let _ = std::fs::remove_file(pending_path());
 }

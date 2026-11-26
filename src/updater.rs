@@ -62,8 +62,8 @@ pub fn check(repo: &str, channel: UpdateChannel) -> anyhow::Result<Option<Releas
     let Some(r) = pick(&releases, channel) else { return Ok(None) };
     let newer = match tag_version(&r.tag_name) {
         Some(v) => v > current_version(),
-        // Nightly tags often aren't semver; treat a different tag as an update.
-        None => is_nightly(r),
+        // Nightly tags aren't semver; CI sets NEBULA_BUILD_TAG so the running build's tag is known.
+        None => is_nightly(r) && option_env!("NEBULA_BUILD_TAG") != Some(r.tag_name.as_str()),
     };
     Ok(newer.then(|| r.clone()))
 }

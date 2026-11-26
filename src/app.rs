@@ -110,8 +110,8 @@ pub struct Instance {
     pub job_id: Option<String>,
     pub server_ip: Option<String>,
     pub location: Option<String>,
-    /// Index into `sessions.sessions` of the open session for this instance.
-    pub session: Option<usize>,
+    /// Id of the open session for this instance.
+    pub session: Option<u64>,
 }
 
 #[derive(Default)]
@@ -143,6 +143,8 @@ pub struct FlagsState {
     pub error: Option<String>,
     pub import_text: String,
     pub show_import: bool,
+    /// Flag being edited inline and its in-progress text.
+    pub editing: Option<(String, String)>,
 }
 
 #[derive(Default)]
@@ -461,8 +463,8 @@ impl App {
                 }
             }
             LaunchEvent::Activity { instance, event } => self.handle_activity(ctx, instance, event),
-            LaunchEvent::Healthy => {
-                maintenance::mark_healthy(&self.profiles);
+            LaunchEvent::Healthy { profile } => {
+                maintenance::mark_healthy(&profile);
                 self.crash_notice = None;
             }
             LaunchEvent::Exited { instance, profile, code, runtime } => {
@@ -470,8 +472,8 @@ impl App {
                 self.instances.retain(|i| i.id != instance);
                 let window = Duration::from_secs(self.settings.crash_window_secs.max(5));
                 let crashed = runtime < window && code != Some(0);
+                maintenance::clear_pending();
                 if crashed {
-                    maintenance::clear_pending();
                     if self.settings.crash_rollback && maintenance::rollback_profile(&mut self.profiles, &profile) {
                         self.mark_dirty();
                         self.toast(
@@ -489,8 +491,8 @@ impl App {
 
     fn end_session(&mut self, instance: u64) {
         let Some(inst) = self.instances.iter_mut().find(|i| i.id == instance) else { return };
-        if let Some(idx) = inst.session.take() {
-            if let Some(s) = self.sessions.sessions.get_mut(idx) {
+        if let Some(id) = inst.session.take() {
+            if let Some(s) = self.sessions.get_mut(id) {
                 s.ended.get_or_insert_with(chrono::Local::now);
             }
             self.sessions.save();
@@ -504,14 +506,14 @@ impl App {
                 self.request_game(ctx, place_id);
                 self.remember_place(place_id);
                 let name = self.games.get(&place_id).map(|g| g.name.clone()).unwrap_or_default();
-                let idx = self.sessions.sessions.len();
                 let (profile, account) = self
                     .instances
                     .iter()
                     .find(|i| i.id == instance)
                     .map(|i| (i.profile.clone(), i.account.clone()))
                     .unwrap_or_default();
-                self.sessions.sessions.push(Session {
+                let idx = self.sessions.push(Session {
+                    id: 0,
                     place_id,
                     name,
                     job_id: job_id.clone(),
@@ -542,7 +544,7 @@ impl App {
                 }
                 if let Some(inst) = self.instances.iter_mut().find(|i| i.id == instance) {
                     inst.server_ip = Some(server_ip.clone());
-                    if let Some(s) = inst.session.and_then(|i| self.sessions.sessions.get_mut(i)) {
+                    if let Some(s) = inst.session.and_then(|i| self.sessions.get_mut(i)) {
                         s.server_ip = Some(server_ip);
                     }
                 }
@@ -641,7 +643,7 @@ impl App {
             Msg::Location(instance, label) => {
                 if let Some(inst) = self.instances.iter_mut().find(|i| i.id == instance) {
                     inst.location = Some(label.clone());
-                    if let Some(s) = inst.session.and_then(|i| self.sessions.sessions.get_mut(i)) {
+                    if let Some(s) = inst.session.and_then(|i| self.sessions.get_mut(i)) {
                         s.location = Some(label);
                     }
                 }
@@ -743,9 +745,8 @@ impl eframe::App for App {
             }
         }
         ctx.set_zoom_factor(self.settings.ui_scale.unwrap_or(1.0));
-        if self.settings.reduce_motion {
-            ctx.style_mut(|s| s.animation_time = 0.0);
-        }
+        let animation_time = if self.settings.reduce_motion { 0.0 } else { 1.0 / 12.0 };
+        ctx.style_mut(|s| s.animation_time = animation_time);
         self.handle_shortcuts(ctx);
 
         crate::ui::draw(self, ctx);

@@ -38,7 +38,7 @@ pub enum LaunchEvent {
     Started { instance: u64, profile: String, account: Option<String>, version: String },
     Activity { instance: u64, event: ActivityEvent },
     /// The client stayed up past the crash window.
-    Healthy,
+    Healthy { profile: Profile },
     Exited { instance: u64, profile: String, code: Option<i32>, runtime: Duration },
 }
 
@@ -119,10 +119,12 @@ fn run(req: &LaunchRequest, tx: &Sender<LaunchEvent>, wake: &(impl Fn() + Send +
     progress(Progress { stage: "Applying FastFlags".into(), fraction: 1.0 });
     let flags = fflags::compile(&req.profile);
     fflags::write_client_settings(&dir, &flags)?;
-    if req.profile.performance.fps_cap > 0 {
-        if let Err(e) = fflags::write_framerate_cap(&paths::get().global_basic_settings(), req.profile.performance.fps_cap) {
-            log::warn!("could not set frame rate cap: {e:#}");
-        }
+    if let Err(e) = fflags::apply_framerate_cap(
+        &paths::get().global_basic_settings(),
+        &paths::get().file("framerate-original.json"),
+        req.profile.performance.fps_cap,
+    ) {
+        log::warn!("could not set frame rate cap: {e:#}");
     }
 
     progress(Progress { stage: "Applying mods".into(), fraction: 1.0 });
@@ -132,15 +134,14 @@ fn run(req: &LaunchRequest, tx: &Sender<LaunchEvent>, wake: &(impl Fn() + Send +
 
     progress(Progress { stage: "Starting Roblox".into(), fraction: 1.0 });
     let args = build_args(&req.target, req.account.as_ref())?;
-    maintenance::begin_launch(&req.profile.name, &guid);
 
     let exe = dir.join(bootstrapper::PLAYER_EXE);
     if !cfg!(windows) {
-        maintenance::clear_pending();
         anyhow::bail!("Roblox is prepared in {} but can only be started on Windows", dir.display());
     }
     let started_at = SystemTime::now();
     let mut child = std::process::Command::new(&exe).args(&args).current_dir(&dir).spawn()?;
+    maintenance::begin_launch(&req.profile.name, &guid);
     let perf = &req.profile.performance;
     if let Err(e) = platform::tune_process(&child, perf.cpu_priority, perf.cpu_core_limit) {
         log::warn!("could not apply CPU priority/affinity: {e}");
@@ -173,7 +174,7 @@ fn run(req: &LaunchRequest, tx: &Sender<LaunchEvent>, wake: &(impl Fn() + Send +
         }
         if !healthy && begin.elapsed() >= req.crash_window {
             healthy = true;
-            let _ = tx.send(LaunchEvent::Healthy);
+            let _ = tx.send(LaunchEvent::Healthy { profile: req.profile.clone() });
             wake();
         }
         std::thread::sleep(Duration::from_millis(500));

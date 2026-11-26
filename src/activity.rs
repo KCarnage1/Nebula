@@ -68,7 +68,9 @@ fn newest_log_since(dir: &Path, since: SystemTime) -> Option<PathBuf> {
             if !name.ends_with(".log") || !name.contains("Player") {
                 return None;
             }
-            let created = e.metadata().ok()?.modified().ok()?;
+            // Creation time: a running client keeps modifying its own log.
+            let meta = e.metadata().ok()?;
+            let created = meta.created().or_else(|_| meta.modified()).ok()?;
             (created >= since).then_some((created, p))
         })
         .max_by_key(|(t, _)| *t)
@@ -131,6 +133,9 @@ pub fn watch(started: SystemTime, stop: Arc<AtomicBool>, sink: impl Fn(ActivityE
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Session {
+    /// Stable identifier; indices shift when old sessions are trimmed.
+    #[serde(default)]
+    pub id: u64,
     pub place_id: u64,
     pub name: String,
     pub job_id: String,
@@ -159,7 +164,24 @@ impl SessionLog {
         paths::get().file("sessions.json")
     }
     pub fn load() -> Self {
-        config::load_json(&Self::path())
+        let mut log: Self = config::load_json(&Self::path());
+        // Sessions still open here were cut off by a launcher crash; no client is attached anymore.
+        for s in log.sessions.iter_mut().filter(|s| s.ended.is_none()) {
+            s.ended = Some(s.started);
+        }
+        log
+    }
+
+    /// Appends a session and returns its stable id.
+    pub fn push(&mut self, mut s: Session) -> u64 {
+        s.id = self.sessions.iter().map(|s| s.id).max().unwrap_or(0) + 1;
+        let id = s.id;
+        self.sessions.push(s);
+        id
+    }
+
+    pub fn get_mut(&mut self, id: u64) -> Option<&mut Session> {
+        self.sessions.iter_mut().rev().find(|s| s.id == id)
     }
     pub fn save(&mut self) {
         if self.sessions.len() > Self::MAX {
