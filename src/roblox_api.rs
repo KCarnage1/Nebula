@@ -30,6 +30,8 @@ struct DataList<T> {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct GameDetail {
+    #[serde(default)]
+    id: u64,
     name: String,
     creator: Creator,
     #[serde(default)]
@@ -62,24 +64,41 @@ pub fn parse_place(input: &str) -> Option<u64> {
     re.captures(s)?.get(1)?.as_str().parse().ok()
 }
 
-pub fn game_info(place_id: u64) -> anyhow::Result<GameInfo> {
-    let u: UniverseLookup =
-        net::get_json(&format!("https://apis.roblox.com/universes/v1/places/{place_id}/universe"))?;
-    let universe_id = u.universe_id.ok_or_else(|| anyhow::anyhow!("place {place_id} does not exist"))?;
-    let details: DataList<GameDetail> =
-        net::get_json(&format!("https://games.roblox.com/v1/games?universeIds={universe_id}"))?;
-    let d = details.data.into_iter().next().ok_or_else(|| anyhow::anyhow!("no details for place {place_id}"))?;
-    let icon_url = game_icons(&[universe_id]).ok().and_then(|v| v.into_iter().next()).flatten();
-    Ok(GameInfo {
-        place_id,
-        universe_id,
-        name: d.name,
-        creator: d.creator.name,
-        playing: d.playing,
-        visits: d.visits,
-        max_players: d.max_players,
-        icon_url,
-    })
+/// Looks up several experiences at once: one universe lookup per place, then a
+/// single batched details request and a single batched icon request.
+pub fn game_infos(place_ids: &[u64]) -> anyhow::Result<Vec<GameInfo>> {
+    let universes: Vec<(u64, u64)> = place_ids
+        .iter()
+        .filter_map(|&place| {
+            let u: UniverseLookup =
+                net::get_json(&format!("https://apis.roblox.com/universes/v1/places/{place}/universe")).ok()?;
+            Some((place, u.universe_id?))
+        })
+        .collect();
+    if universes.is_empty() {
+        anyhow::bail!("none of the places could be resolved");
+    }
+    let ids: Vec<u64> = universes.iter().map(|u| u.1).collect();
+    let joined = ids.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
+    let details: DataList<GameDetail> = net::get_json(&format!("https://games.roblox.com/v1/games?universeIds={joined}"))?;
+    let icons = game_icons(&ids).unwrap_or_else(|_| vec![None; ids.len()]);
+    Ok(universes
+        .iter()
+        .zip(icons)
+        .filter_map(|(&(place_id, universe_id), icon_url)| {
+            let d = details.data.iter().find(|d| d.id == universe_id)?;
+            Some(GameInfo {
+                place_id,
+                universe_id,
+                name: d.name.clone(),
+                creator: d.creator.name.clone(),
+                playing: d.playing,
+                visits: d.visits,
+                max_players: d.max_players,
+                icon_url,
+            })
+        })
+        .collect())
 }
 
 pub fn game_icons(universe_ids: &[u64]) -> anyhow::Result<Vec<Option<String>>> {
@@ -119,6 +138,13 @@ pub struct Server {
     pub ping: Option<u32>,
     #[serde(skip)]
     pub score: f32,
+}
+
+impl Server {
+    /// Fraction of slots taken (0..=1).
+    pub fn fill(&self) -> f32 {
+        if self.max_players > 0 { self.playing as f32 / self.max_players as f32 } else { 0.0 }
+    }
 }
 
 #[derive(Deserialize)]
@@ -171,7 +197,7 @@ pub fn score_servers(servers: &mut [Server], prefs: &MatchmakerPrefs) {
         let ping = s.ping.unwrap_or(250) as f32;
         let ping_score = (1.0 - (ping / 300.0)).clamp(0.0, 1.0);
         let fps_score = (s.fps / 60.0).clamp(0.0, 1.0);
-        let fill = if s.max_players > 0 { s.playing as f32 / s.max_players as f32 } else { 0.0 };
+        let fill = s.fill();
         // Peaks around 70% full: active lobby with room to spare.
         let fill_score = 1.0 - ((fill - 0.7).abs() / 0.7).min(1.0);
         s.score = ping_score * prefs.ping_weight + fps_score * prefs.fps_weight + fill_score * prefs.fill_weight;

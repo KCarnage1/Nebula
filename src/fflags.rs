@@ -6,7 +6,7 @@
 //! UI can be honest about what will actually take effect.
 
 use crate::config::{GraphicsApi, Performance, Profile};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -243,8 +243,8 @@ pub fn compile(profile: &Profile) -> BTreeMap<String, Value> {
 pub fn write_client_settings(version_dir: &Path, flags: &BTreeMap<String, Value>) -> anyhow::Result<()> {
     let dir = version_dir.join("ClientSettings");
     std::fs::create_dir_all(&dir)?;
-    let map: Map<String, Value> = flags.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-    std::fs::write(dir.join("ClientAppSettings.json"), serde_json::to_vec_pretty(&Value::Object(map))?)?;
+    // A BTreeMap serializes as a sorted JSON object.
+    std::fs::write(dir.join("ClientAppSettings.json"), serde_json::to_vec_pretty(flags)?)?;
     Ok(())
 }
 
@@ -265,7 +265,7 @@ pub fn import_json(text: &str) -> Result<(BTreeMap<String, Value>, Vec<String>),
     Ok((ok, errors))
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(serde::Serialize, serde::Deserialize, Default)]
 struct OriginalCap {
     value: i64,
 }
@@ -282,13 +282,13 @@ pub fn apply_framerate_cap(settings_file: &Path, state_file: &Path, fps: u32) ->
     if fps > 0 {
         if !state_file.exists() {
             if let Some(value) = read_framerate_cap(settings_file) {
-                std::fs::write(state_file, serde_json::to_vec(&OriginalCap { value })?)?;
+                crate::config::save_json(state_file, &OriginalCap { value })?;
             }
         }
         return write_framerate_cap(settings_file, fps as i64);
     }
-    if let Ok(text) = std::fs::read_to_string(state_file) {
-        let original: OriginalCap = serde_json::from_str(&text)?;
+    if state_file.exists() {
+        let original: OriginalCap = crate::config::load_json(state_file);
         write_framerate_cap(settings_file, original.value)?;
         std::fs::remove_file(state_file)?;
     }

@@ -1,3 +1,4 @@
+use super::icon;
 use super::widgets::*;
 use crate::app::App;
 use crate::config::{CpuPriority, GraphicsApi};
@@ -5,7 +6,7 @@ use crate::fflags::Allow;
 use crate::platform;
 use egui::{RichText, Ui};
 
-const UNCAPPED: u32 = 9999;
+use crate::config::UNCAPPED_FPS as UNCAPPED;
 
 /// Toggle + slider for an optional numeric setting.
 fn optional_slider(ui: &mut Ui, pal: &crate::theme::Palette, value: &mut Option<u32>, default: u32, range: std::ops::RangeInclusive<u32>, suffix: &str) -> bool {
@@ -132,7 +133,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             optional_slider(ui, &pal, &mut perf.dynamic_resolution, 2000, 200..=10000, " kpx");
         });
         if perf.cpu_priority == CpuPriority::High {
-            info_banner(ui, &pal, pal.warn, "⚠", "High priority can make other apps (voice chat, streaming) stutter while Roblox runs.");
+            info_banner(ui, &pal, pal.warn, icon::WARNING, "High priority can make other apps (voice chat, streaming) stutter while Roblox runs.");
         }
     });
 

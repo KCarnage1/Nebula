@@ -210,10 +210,7 @@ fn rel_key(p: &Path) -> String {
 /// Puts every original file back and deletes files the launcher added.
 pub fn restore_originals(version_dir: &Path) -> anyhow::Result<()> {
     let list_path = version_dir.join(APPLIED_LIST);
-    let applied: Applied = std::fs::read_to_string(&list_path)
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default();
+    let applied: Applied = crate::config::load_json(&list_path);
     let backups = version_dir.join(BACKUP_DIR);
     for f in &applied.files {
         let target = version_dir.join(f);
@@ -259,7 +256,7 @@ pub fn apply_overlay(version_dir: &Path, sources: &[PathBuf]) -> anyhow::Result<
         }
     }
     let count = applied.files.len();
-    std::fs::write(version_dir.join(APPLIED_LIST), serde_json::to_vec_pretty(&applied)?)?;
+    crate::config::save_json(&version_dir.join(APPLIED_LIST), &applied)?;
     Ok(count)
 }
 

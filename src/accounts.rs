@@ -67,20 +67,7 @@ impl AccountStore {
 }
 
 pub fn list_account_backups() -> Vec<std::path::PathBuf> {
-    let mut v: Vec<_> = std::fs::read_dir(&paths::get().backups)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with("accounts-") && n.ends_with(".json"))
-        })
-        .collect();
-    v.sort();
-    v.reverse();
-    v
+    paths::list_prefixed(&paths::get().backups, "accounts-")
 }
 
 fn cookie_header(cookie: &str) -> String {

@@ -3,32 +3,51 @@
 use crate::theme::Palette;
 use egui::{Align, Color32, CornerRadius, Layout, Margin, Response, RichText, Sense, Stroke, Ui, Vec2};
 
+/// Display face (Russo One) for titles and hero numbers.
+pub fn display(text: impl Into<String>, size: f32) -> RichText {
+    RichText::new(text).size(size).family(egui::FontFamily::Name(super::DISPLAY_FONT.into()))
+}
+
+/// Semibold body face for labels and section titles.
+pub fn strong(text: impl Into<String>) -> RichText {
+    RichText::new(text).family(egui::FontFamily::Name(super::STRONG_FONT.into()))
+}
+
 pub fn card<R>(ui: &mut Ui, pal: &Palette, add: impl FnOnce(&mut Ui) -> R) -> R {
-    egui::Frame::new()
+    let shown = egui::Frame::new()
         .fill(pal.card)
         .stroke(Stroke::new(1.0f32, pal.stroke))
-        .corner_radius(CornerRadius::same(14))
-        .inner_margin(Margin::same(18))
+        .corner_radius(CornerRadius::same(16))
+        .inner_margin(Margin::same(20))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             add(ui)
-        })
-        .inner
+        });
+    // Border warms toward the accent while the pointer is over the card.
+    let rect = shown.response.rect;
+    let hover = ui.ctx().animate_bool(shown.response.id.with("card-hover"), ui.rect_contains_pointer(rect));
+    if hover > 0.0 {
+        let a = pal.accent;
+        let edge = Color32::from_rgba_unmultiplied(a.r(), a.g(), a.b(), (hover * 90.0) as u8);
+        ui.painter().rect_stroke(rect, 16.0, Stroke::new(1.0f32, edge), egui::StrokeKind::Inside);
+    }
+    shown.inner
 }
 
 pub fn page_header(ui: &mut Ui, pal: &Palette, title: &str, subtitle: &str) {
     ui.add_space(4.0);
-    ui.label(RichText::new(title).size(26.0).strong().color(pal.text));
-    ui.label(RichText::new(subtitle).color(pal.text_weak));
-    ui.add_space(12.0);
+    ui.label(display(title, 30.0).color(pal.text));
+    ui.add_space(2.0);
+    ui.label(RichText::new(subtitle).size(14.0).color(pal.text_weak));
+    ui.add_space(20.0);
 }
 
 pub fn section(ui: &mut Ui, pal: &Palette, title: &str, subtitle: &str) {
-    ui.label(RichText::new(title).size(17.0).strong().color(pal.text));
+    ui.label(strong(title).size(18.0).color(pal.text));
     if !subtitle.is_empty() {
-        ui.label(RichText::new(subtitle).size(13.0).color(pal.text_weak));
+        ui.label(RichText::new(subtitle).size(14.0).color(pal.text_weak));
     }
-    ui.add_space(6.0);
+    ui.add_space(8.0);
 }
 
 /// iOS-style switch.
@@ -53,6 +72,11 @@ pub fn toggle(ui: &mut Ui, pal: &Palette, on: &mut bool) -> Response {
         ui.painter().circle_filled(egui::pos2(cx, rect.center().y), radius - 3.0, Color32::WHITE);
     }
     resp
+}
+
+/// `c` with a different alpha.
+pub fn tint(c: Color32, alpha: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), alpha)
 }
 
 pub fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
@@ -82,7 +106,7 @@ pub fn setting_row_tagged<R>(
             Layout::top_down(Align::Min),
             |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(label).strong().color(pal.text));
+                    ui.label(strong(label).color(pal.text));
                     if let Some(a) = allow {
                         allow_badge(ui, pal, a);
                     }
@@ -105,40 +129,31 @@ pub fn toggle_row(ui: &mut Ui, pal: &Palette, label: &str, desc: &str, value: &m
 }
 
 pub fn badge(ui: &mut Ui, pal: &Palette, text: &str, color: Color32) -> Response {
-    let fill = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 22);
-    // Text stays readable on the tint: pushed toward the page's text ink.
-    let ink = if pal.dark { lerp_color(color, Color32::WHITE, 0.55) } else { lerp_color(color, Color32::BLACK, 0.45) };
+    let fill = tint(color, 22);
+    // Text stays readable on the tint: pulled toward the page's text ink.
+    let ink = lerp_color(color, pal.text, 0.5);
     egui::Frame::new()
         .fill(fill)
-        .stroke(Stroke::new(1.0f32, Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 70)))
+        .stroke(Stroke::new(1.0f32, tint(color, 70)))
         .corner_radius(CornerRadius::same(255))
         .inner_margin(Margin::symmetric(8, 2))
-        .show(ui, |ui| ui.label(RichText::new(text).size(11.5).color(ink)))
+        .show(ui, |ui| ui.label(RichText::new(text).size(12.0).color(ink)))
         .response
 }
 
 pub fn allow_badge(ui: &mut Ui, pal: &Palette, allow: crate::fflags::Allow) -> Response {
     use crate::fflags::Allow;
-    let color = match allow {
-        Allow::Yes => pal.good,
-        Allow::No => pal.bad,
-        Allow::Unknown => pal.warn,
+    let (color, glyph, help) = match allow {
+        Allow::Yes => (pal.good, super::icon::CHECK, "On Roblox's FastFlag allowlist: the client honors this override."),
+        Allow::No => (pal.bad, super::icon::PROHIBIT, "Not on the allowlist: current Roblox clients ignore this override."),
+        Allow::Unknown => (pal.warn, super::icon::QUESTION, "Allowlist status unconfirmed; it may have no effect."),
     };
-    let icon = match allow {
-        Allow::Yes => "✔",
-        Allow::No => "✖",
-        Allow::Unknown => "?",
-    };
-    badge(ui, pal, &format!("{icon} {}", allow.label()), color).on_hover_text(match allow {
-        Allow::Yes => "On Roblox's FastFlag allowlist: the client honors this override.",
-        Allow::No => "Not on the allowlist: current Roblox clients ignore this override.",
-        Allow::Unknown => "Allowlist status unconfirmed; it may have no effect.",
-    })
+    badge(ui, pal, &format!("{glyph} {}", allow.label()), color).on_hover_text(help)
 }
 
 pub fn primary_button(ui: &mut Ui, pal: &Palette, text: &str, size: Vec2) -> Response {
     ui.add(
-        egui::Button::new(RichText::new(text).size(16.0).strong().color(pal.on_accent))
+        egui::Button::new(strong(text).size(16.0).color(pal.on_accent))
             .fill(pal.accent)
             .stroke(Stroke::NONE)
             .corner_radius(CornerRadius::same(12))
@@ -159,7 +174,7 @@ pub fn danger_button(ui: &mut Ui, pal: &Palette, text: &str) -> Response {
     ui.add(
         egui::Button::new(RichText::new(text).color(pal.bad))
             .fill(Color32::TRANSPARENT)
-            .stroke(Stroke::new(1.0f32, Color32::from_rgba_unmultiplied(pal.bad.r(), pal.bad.g(), pal.bad.b(), 120)))
+            .stroke(Stroke::new(1.0f32, tint(pal.bad, 120)))
             .corner_radius(CornerRadius::same(9)),
     )
 }
@@ -199,13 +214,13 @@ pub fn stat_tile(ui: &mut Ui, pal: &Palette, label: &str, value: &str, hint: &st
     egui::Frame::new()
         .fill(pal.card)
         .stroke(Stroke::new(1.0f32, pal.stroke))
-        .corner_radius(CornerRadius::same(14))
+        .corner_radius(CornerRadius::same(16))
         .inner_margin(Margin::same(16))
         .show(ui, |ui| {
             ui.set_width(width);
             ui.vertical(|ui| {
                 ui.label(RichText::new(label).size(12.5).color(pal.text_weak));
-                ui.add(egui::Label::new(RichText::new(value).size(28.0).strong().color(pal.text)).truncate());
+                ui.add(egui::Label::new(display(value, 28.0).color(pal.text)).truncate());
                 if !hint.is_empty() {
                     ui.label(RichText::new(hint).size(12.0).color(pal.text_weak));
                 }
@@ -215,8 +230,8 @@ pub fn stat_tile(ui: &mut Ui, pal: &Palette, label: &str, value: &str, hint: &st
 
 pub fn info_banner(ui: &mut Ui, pal: &Palette, color: Color32, icon: &str, text: &str) {
     egui::Frame::new()
-        .fill(Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 16))
-        .stroke(Stroke::new(1.0f32, Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 80)))
+        .fill(tint(color, 16))
+        .stroke(Stroke::new(1.0f32, tint(color, 80)))
         .corner_radius(CornerRadius::same(10))
         .inner_margin(Margin::symmetric(14, 10))
         .show(ui, |ui| {
@@ -251,11 +266,21 @@ pub fn color_swatch(ui: &mut Ui, pal: &Palette, rgb: [u8; 3], selected: bool) ->
     resp
 }
 
+/// 1234 -> "1.2K", 5_600_000 -> "5.6M".
+pub fn compact(n: u64) -> String {
+    match n {
+        0..=999 => n.to_string(),
+        1_000..=999_999 => format!("{:.1}K", n as f64 / 1e3),
+        1_000_000..=999_999_999 => format!("{:.1}M", n as f64 / 1e6),
+        _ => format!("{:.1}B", n as f64 / 1e9),
+    }
+}
+
 pub fn format_duration(d: chrono::Duration) -> String {
     let s = d.num_seconds().max(0);
     let (h, m) = (s / 3600, (s % 3600) / 60);
     if h > 0 {
-        format!("{h}h {m:02}m")
+        format!("{h}h {m}m")
     } else if m > 0 {
         format!("{m}m")
     } else {

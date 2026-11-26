@@ -114,6 +114,13 @@ impl Default for Settings {
     }
 }
 
+impl Settings {
+    /// A client that survives this long counts as a good launch (minimum 5 s).
+    pub fn crash_window(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(self.crash_window_secs.max(5))
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MatchmakerPrefs {
@@ -179,6 +186,9 @@ impl CpuPriority {
         }
     }
 }
+
+/// `fps_cap` value meaning "no cap".
+pub const UNCAPPED_FPS: u32 = 9999;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]

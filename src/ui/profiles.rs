@@ -8,7 +8,7 @@ fn summary(p: &Profile) -> Vec<String> {
     let mut v = Vec::new();
     match perf.fps_cap {
         0 => {}
-        9999 => v.push("Uncapped FPS".into()),
+        crate::config::UNCAPPED_FPS => v.push("Uncapped FPS".into()),
         n => v.push(format!("{n} FPS")),
     }
     if perf.graphics_api != GraphicsApi::Automatic {
@@ -36,6 +36,16 @@ fn summary(p: &Profile) -> Vec<String> {
         v.push(format!("{} overrides", p.custom_flags.len()));
     }
     v
+}
+
+#[derive(Clone, Copy)]
+enum Action {
+    Activate,
+    Rename,
+    RenameCommit,
+    Duplicate,
+    Export,
+    Delete,
 }
 
 fn unique_name(app: &App, base: &str) -> String {
@@ -67,7 +77,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     ui.add_space(12.0);
 
     let active = app.settings.active_profile.clone();
-    let mut action: Option<(usize, &'static str)> = None;
+    let mut action: Option<(usize, Action)> = None;
     let count = app.profiles.profiles.len();
     let mut desc_changed = false;
     for (i, p) in app.profiles.profiles.iter_mut().enumerate() {
@@ -79,8 +89,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                         match &mut app.rename_buffer {
                             Some((idx, buf)) if *idx == i => {
                                 let r = ui.add(egui::TextEdit::singleline(buf).desired_width(200.0));
-                                if r.lost_focus() || ui.small_button("✔").clicked() {
-                                    action = Some((i, "rename-commit"));
+                                if r.lost_focus() || ui.small_button(super::icon::CHECK).clicked() {
+                                    action = Some((i, Action::RenameCommit));
                                 }
                             }
                             _ => {
@@ -109,19 +119,19 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if count > 1 && danger_button(ui, &pal, "Delete").clicked() {
-                        action = Some((i, "delete"));
+                        action = Some((i, Action::Delete));
                     }
                     if ghost_button(ui, &pal, "Export").on_hover_text("Copy as JSON").clicked() {
-                        action = Some((i, "export"));
+                        action = Some((i, Action::Export));
                     }
                     if ghost_button(ui, &pal, "Duplicate").clicked() {
-                        action = Some((i, "duplicate"));
+                        action = Some((i, Action::Duplicate));
                     }
                     if ghost_button(ui, &pal, "Rename").clicked() {
-                        action = Some((i, "rename"));
+                        action = Some((i, Action::Rename));
                     }
                     if !is_active && primary_button(ui, &pal, "Activate", Vec2::new(90.0, 30.0)).clicked() {
-                        action = Some((i, "activate"));
+                        action = Some((i, Action::Activate));
                     }
                 });
             });
@@ -133,14 +143,16 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         app.mark_dirty();
     }
     if let Some((i, what)) = action {
-        app.mark_dirty();
+        if !matches!(what, Action::Rename | Action::Export) {
+            app.mark_dirty();
+        }
         match what {
-            "activate" => {
+            Action::Activate => {
                 let n = app.profiles.profiles[i].name.clone();
                 app.switch_profile(&n);
             }
-            "rename" => app.rename_buffer = Some((i, app.profiles.profiles[i].name.clone())),
-            "rename-commit" => {
+            Action::Rename => app.rename_buffer = Some((i, app.profiles.profiles[i].name.clone())),
+            Action::RenameCommit => {
                 if let Some((_, buf)) = app.rename_buffer.take() {
                     let new = buf.trim().to_string();
                     let old = app.profiles.profiles[i].name.clone();
@@ -153,24 +165,23 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                     }
                 }
             }
-            "duplicate" => {
+            Action::Duplicate => {
                 let mut copy = app.profiles.profiles[i].clone();
                 copy.name = unique_name(app, &format!("{} copy", copy.name));
                 app.profiles.profiles.insert(i + 1, copy);
             }
-            "export" => {
+            Action::Export => {
                 let json = serde_json::to_string_pretty(&app.profiles.profiles[i]).unwrap_or_default();
                 ui.ctx().copy_text(json);
                 app.toast(ToastKind::Success, "Profile copied to clipboard");
             }
-            "delete" => {
+            Action::Delete => {
                 let removed = app.profiles.profiles.remove(i);
                 if app.settings.active_profile == removed.name {
                     app.settings.active_profile = app.profiles.profiles[0].name.clone();
                 }
                 app.toast(ToastKind::Info, format!("Deleted profile '{}'", removed.name));
             }
-            _ => {}
         }
     }
 

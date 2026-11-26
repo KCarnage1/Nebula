@@ -1,3 +1,4 @@
+use super::icon;
 use super::widgets::*;
 use crate::accounts::{self, AccountStore};
 use crate::app::{App, Msg, ToastKind};
@@ -13,12 +14,12 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     card(ui, &pal, |ui| {
         section(ui, &pal, "Add an account", "Paste the account's .ROBLOSECURITY cookie from a browser where you're signed in.");
         if secure::IS_ENCRYPTED {
-            info_banner(ui, &pal, pal.good, "🔒", "Sessions are encrypted with Windows DPAPI, so only your Windows user on this PC can read them. They never leave your computer except to talk to roblox.com.");
+            info_banner(ui, &pal, pal.good, icon::LOCK_SIMPLE, "Sessions are encrypted with Windows DPAPI, so only your Windows user on this PC can read them. They never leave your computer except to talk to roblox.com.");
         } else {
-            info_banner(ui, &pal, pal.warn, "⚠", "Encrypted storage is only available on Windows. On this platform sessions are stored unencrypted.");
+            info_banner(ui, &pal, pal.warn, icon::WARNING, "Encrypted storage is only available on Windows. On this platform sessions are stored unencrypted.");
         }
         ui.add_space(4.0);
-        info_banner(ui, &pal, pal.bad, "✖", "A session cookie gives full access to the account. Never paste it anywhere else, and never share it. If anyone asks for it, it's a scam.");
+        info_banner(ui, &pal, pal.bad, icon::SHIELD_WARNING, "A session cookie gives full access to the account. Never paste it anywhere else, and never share it. If anyone asks for it, it's a scam.");
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             ui.add(
@@ -123,12 +124,15 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         section(ui, &pal, "Backups", "Backups stay encrypted to this Windows user, so they restore on this PC only.");
         if ghost_button(ui, &pal, "Back up now").clicked() {
             match app.accounts.backup() {
-                Ok(p) => app.toast(ToastKind::Success, format!("Backup saved: {}", p.display())),
+                Ok(p) => {
+                    app.refresh_cache();
+                    app.toast(ToastKind::Success, format!("Backup saved: {}", p.display()));
+                }
                 Err(e) => app.toast(ToastKind::Error, format!("Backup failed: {e}")),
             }
         }
-        let backups = accounts::list_account_backups();
-        for b in backups.iter().take(6) {
+        let backups = app.cache.account_backups.clone();
+        for b in backups.iter() {
             ui.horizontal(|ui| {
                 let name = b.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 ui.label(RichText::new(name).monospace().size(12.5).color(pal.text_weak));

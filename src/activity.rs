@@ -156,6 +156,9 @@ impl Session {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SessionLog {
     pub sessions: Vec<Session>,
+    /// Bumped on every change so cached statistics know when to recompute.
+    #[serde(skip)]
+    pub revision: u64,
 }
 
 impl SessionLog {
@@ -177,6 +180,7 @@ impl SessionLog {
         s.id = self.sessions.iter().map(|s| s.id).max().unwrap_or(0) + 1;
         let id = s.id;
         self.sessions.push(s);
+        self.revision += 1;
         id
     }
 
@@ -184,6 +188,7 @@ impl SessionLog {
         self.sessions.iter_mut().rev().find(|s| s.id == id)
     }
     pub fn save(&mut self) {
+        self.revision += 1;
         if self.sessions.len() > Self::MAX {
             let drop = self.sessions.len() - Self::MAX;
             self.sessions.drain(..drop);
@@ -193,34 +198,57 @@ impl SessionLog {
         }
     }
 
-    /// Total minutes played per day for the last `days` days, oldest first.
-    pub fn minutes_per_day(&self, days: i64) -> Vec<(chrono::NaiveDate, f64)> {
+    /// Aggregates play time in a single pass over the history.
+    pub fn stats(&self) -> Stats {
         let today = chrono::Local::now().date_naive();
-        (0..days)
-            .rev()
-            .map(|i| {
-                let day = today - chrono::Duration::days(i);
-                let mins = self
-                    .sessions
-                    .iter()
-                    .filter(|s| s.started.date_naive() == day)
-                    .map(|s| s.duration().num_seconds() as f64 / 60.0)
-                    .sum();
-                (day, mins)
-            })
-            .collect()
-    }
-
-    /// Experiences ranked by total time played.
-    pub fn top_games(&self, n: usize) -> Vec<(String, f64)> {
-        let mut map: std::collections::HashMap<&str, f64> = Default::default();
+        let mut by_day: std::collections::HashMap<chrono::NaiveDate, f64> = Default::default();
+        let mut by_game: std::collections::HashMap<&str, f64> = Default::default();
         for s in &self.sessions {
-            *map.entry(s.name.as_str()).or_default() += s.duration().num_seconds() as f64 / 3600.0;
+            let mins = s.duration().num_seconds() as f64 / 60.0;
+            *by_day.entry(s.started.date_naive()).or_default() += mins;
+            *by_game.entry(s.name.as_str()).or_default() += mins / 60.0;
         }
-        let mut v: Vec<(String, f64)> = map.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
-        v.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
-        v.truncate(n);
-        v
+        let day = |i: i64| {
+            let d = today - chrono::Duration::days(i);
+            (d, by_day.get(&d).copied().unwrap_or(0.0))
+        };
+        let last_14: Vec<_> = (0..14).rev().map(day).collect();
+        let week = (0..7).map(|i| day(i).1).sum();
+        // Today counts once you play; until then the streak runs through yesterday.
+        let start = if day(0).1 > 0.0 { 0 } else { 1 };
+        let streak = (start..).take_while(|i| day(*i).1 > 0.0).count();
+        let mut top: Vec<(String, f64)> = by_game.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+        top.sort_by(|a, b| b.1.total_cmp(&a.1));
+        top.truncate(6);
+        Stats {
+            revision: self.revision,
+            computed: std::time::Instant::now(),
+            day: today,
+            last_14,
+            week_minutes: week,
+            streak,
+            top,
+            total_sessions: self.sessions.len(),
+        }
+    }
+}
+
+/// Precomputed play-time numbers for the Activity page.
+pub struct Stats {
+    pub revision: u64,
+    computed: std::time::Instant,
+    day: chrono::NaiveDate,
+    pub last_14: Vec<(chrono::NaiveDate, f64)>,
+    pub week_minutes: f64,
+    pub streak: usize,
+    pub top: Vec<(String, f64)>,
+    pub total_sessions: usize,
+}
+
+impl Stats {
+    pub fn is_outdated(&self, live_session: bool) -> bool {
+        self.day != chrono::Local::now().date_naive()
+            || (live_session && self.computed.elapsed() > std::time::Duration::from_secs(5))
     }
 }
 

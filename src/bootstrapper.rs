@@ -211,16 +211,8 @@ fn try_download(url: &str, dest: &Path, expected_md5: &str, counter: &AtomicU64)
 }
 
 pub fn file_md5(path: &Path) -> std::io::Result<String> {
-    let mut f = std::fs::File::open(path)?;
     let mut h = Md5::new();
-    let mut buf = vec![0u8; 64 * 1024];
-    loop {
-        let n = f.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        h.update(&buf[..n]);
-    }
+    std::io::copy(&mut std::fs::File::open(path)?, &mut h)?;
     Ok(hex::encode(h.finalize()))
 }
 

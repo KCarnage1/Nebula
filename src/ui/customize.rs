@@ -1,3 +1,4 @@
+use super::icon;
 use super::widgets::*;
 use crate::app::{App, ToastKind};
 use crate::config::{AccentMode, CrosshairShape, CrosshairStyle, CursorChoice, ThemeMode};
@@ -112,7 +113,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                         theme_changed = true;
                     }
                 }
-                if ui.small_button("⟳").on_hover_text("Re-sample wallpaper").clicked() {
+                if ui.small_button(icon::ARROWS_CLOCKWISE).on_hover_text("Re-sample wallpaper").clicked() {
                     app.wallpaper_palette = theme::wallpaper_palette();
                     theme_changed = true;
                 }
@@ -164,7 +165,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 if let Some((_, tex)) = &app.crosshair_tex {
                     ui.vertical(|ui| {
                         preview(ui, &pal, tex, 3.0);
-                        ui.label(RichText::new("Preview at 3×").size(11.5).color(pal.text_weak));
+                        ui.label(RichText::new("Preview at 3×").size(12.0).color(pal.text_weak));
                     });
                 }
             });
@@ -249,7 +250,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             ui.label(
                 RichText::new("The quick brown fox jumps over the lazy dog 0123456789")
                     .size(22.0)
-                    .family(egui::FontFamily::Name("preview".into()))
+                    .family(egui::FontFamily::Name(super::PREVIEW_FONT.into()))
                     .color(pal.text),
             );
         }
@@ -259,9 +260,9 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     // ---------------- Graphics extensions
     card(ui, &pal, |ui| {
         section(ui, &pal, "Graphics extensions", "Shader packs such as ReShade or RiShade. Enabled packs are copied into the client folder at launch.");
-        info_banner(ui, &pal, pal.warn, "⚠", "Roblox's anti-tamper only loads extensions it trusts, such as official signed ReShade builds. Unsupported DLLs are blocked or can stop the client from starting. Crash-safe rollback will turn the pack off again if that happens.");
+        info_banner(ui, &pal, pal.warn, icon::WARNING, "Roblox's anti-tamper only loads extensions it trusts, such as official signed ReShade builds. Unsupported DLLs are blocked or can stop the client from starting. Crash-safe rollback will turn the pack off again if that happens.");
         ui.add_space(6.0);
-        let available = mods::list_extensions();
+        let available = app.cache.extensions.clone();
         if available.is_empty() {
             ui.label(RichText::new("No extension packs imported yet.").color(pal.text_weak));
         }
@@ -279,7 +280,10 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             if ghost_button(ui, &pal, "Import pack folder…").clicked() {
                 if let Some(dir) = rfd::FileDialog::new().pick_folder() {
                     match mods::import_extension(&dir) {
-                        Ok(n) => app.toast(ToastKind::Success, format!("Imported extension '{n}'")),
+                        Ok(n) => {
+                            app.refresh_cache();
+                            app.toast(ToastKind::Success, format!("Imported extension '{n}'"));
+                        }
                         Err(e) => app.toast(ToastKind::Error, format!("Import failed: {e:#}")),
                     }
                 }
@@ -310,10 +314,5 @@ fn load_preview_font(ctx: &egui::Context, path: &str) {
         log::warn!("{path} is not a readable font");
         return;
     }
-    let mut fonts = egui::FontDefinitions::default();
-    fonts.font_data.insert("preview".into(), std::sync::Arc::new(egui::FontData::from_owned(bytes)));
-    let mut family = vec!["preview".to_string()];
-    family.extend(fonts.families[&egui::FontFamily::Proportional].iter().cloned());
-    fonts.families.insert(egui::FontFamily::Name("preview".into()), family);
-    ctx.set_fonts(fonts);
+    super::install_fonts(ctx, Some(bytes));
 }

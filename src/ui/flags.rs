@@ -1,3 +1,4 @@
+use super::icon;
 use super::widgets::*;
 use crate::app::{App, ToastKind};
 use crate::fflags::{self, Allow, Kind};
@@ -16,13 +17,13 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         ui,
         &pal,
         pal.warn,
-        "⚠",
+        icon::WARNING,
         "Since September 2025 Roblox only honors allowlisted flags. Entries marked 'Ignored by Roblox' are still written, but current clients skip them. They may still work on older clients or custom channels.",
     );
     ui.add_space(12.0);
 
     // Compiled preview
-    let compiled = fflags::compile(app.profile());
+    let compiled = app.compiled_flags().clone();
     card(ui, &pal, |ui| {
         ui.horizontal(|ui| {
             let honored = compiled.keys().filter(|k| fflags::lookup(k).map(|d| d.allow == Allow::Yes).unwrap_or(false)).count();
@@ -34,12 +35,12 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 );
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ghost_button(ui, &pal, "📋 Copy JSON").clicked() {
+                if ghost_button(ui, &pal, &format!("{}  Copy JSON", icon::COPY)).clicked() {
                     let text = serde_json::to_string_pretty(&compiled).unwrap_or_default();
                     ui.ctx().copy_text(text);
                     app.toast(ToastKind::Success, "Flag JSON copied");
                 }
-                if ghost_button(ui, &pal, "⬇ Import JSON").clicked() {
+                if ghost_button(ui, &pal, &format!("{}  Import JSON", icon::DOWNLOAD_SIMPLE)).clicked() {
                     app.flags.show_import = !app.flags.show_import;
                 }
                 if danger_button(ui, &pal, "Clear overrides").clicked() && !app.profile().custom_flags.is_empty() {
@@ -119,7 +120,7 @@ fn custom_editor(app: &mut App, ui: &mut Ui) {
                     Some(d) => allow_badge(ui, &pal, d.allow),
                     None => badge(ui, &pal, "Custom", pal.text_weak),
                 };
-                if ui.small_button("🗑").on_hover_text("Remove").clicked() {
+                if ui.small_button(icon::TRASH).on_hover_text("Remove").clicked() {
                     remove = Some(name.clone());
                 }
                 ui.end_row();
@@ -161,7 +162,7 @@ fn catalog(app: &mut App, ui: &mut Ui) {
     card(ui, &pal, |ui| {
         section(ui, &pal, "Flag catalog", "Known flags with descriptions. Set a value to add it as an override.");
         ui.horizontal_wrapped(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut app.flags.search).hint_text("🔍 Search flags").desired_width(220.0));
+            ui.add(egui::TextEdit::singleline(&mut app.flags.search).hint_text(format!("{}  Search flags", icon::MAGNIFYING_GLASS)).desired_width(220.0));
             if ui.selectable_label(app.flags.category.is_none(), "All").clicked() {
                 app.flags.category = None;
             }
@@ -177,7 +178,7 @@ fn catalog(app: &mut App, ui: &mut Ui) {
         ui.add_space(8.0);
 
         let q = app.flags.search.to_ascii_lowercase();
-        let compiled = fflags::compile(app.profile());
+        let compiled = app.compiled_flags().clone();
         let mut set: Option<(String, Option<Value>)> = None;
         for d in fflags::CATALOG {
             if app.flags.category.is_some_and(|c| c != d.category)
@@ -217,7 +218,7 @@ fn catalog(app: &mut App, ui: &mut Ui) {
                         }
                     }
                     if current.is_some() && !overridden {
-                        ui.label(RichText::new("from settings").size(11.5).color(pal.text_weak));
+                        ui.label(RichText::new("from settings").size(12.0).color(pal.text_weak));
                     }
                 });
             });

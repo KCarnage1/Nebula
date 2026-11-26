@@ -120,6 +120,24 @@ pub fn human_bytes(b: u64) -> String {
     }
 }
 
+/// Files in `dir` whose names start with `prefix` and end with `.json`, newest
+/// first (names embed a sortable timestamp).
+pub fn list_prefixed(dir: &std::path::Path, prefix: &str) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with(prefix) && n.ends_with(".json"))
+        })
+        .collect();
+    v.sort_by(|a, b| b.cmp(a));
+    v
+}
+
 /// Copies a directory tree, overwriting files at the destination.
 pub fn copy_dir(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dst)?;

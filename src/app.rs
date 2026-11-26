@@ -57,23 +57,25 @@ impl Page {
     }
     pub fn icon(self) -> &'static str {
         match self {
-            Page::Home => "🏠",
-            Page::Servers => "🌐",
-            Page::Flags => "🚩",
-            Page::Performance => "⚡",
-            Page::Customize => "🎨",
-            Page::Accounts => "👤",
-            Page::Profiles => "📁",
-            Page::Activity => "📊",
-            Page::Maintenance => "🔧",
-            Page::Settings => "⚙",
+            Page::Home => egui_phosphor::regular::HOUSE,
+            Page::Servers => egui_phosphor::regular::GLOBE_HEMISPHERE_WEST,
+            Page::Flags => egui_phosphor::regular::FLAG,
+            Page::Performance => egui_phosphor::regular::LIGHTNING,
+            Page::Customize => egui_phosphor::regular::PALETTE,
+            Page::Accounts => egui_phosphor::regular::USER_CIRCLE,
+            Page::Profiles => egui_phosphor::regular::STACK,
+            Page::Activity => egui_phosphor::regular::CHART_BAR,
+            Page::Maintenance => egui_phosphor::regular::WRENCH,
+            Page::Settings => egui_phosphor::regular::GEAR_SIX,
         }
     }
 }
 
 /// Results from background work, delivered to the UI thread.
 pub enum Msg {
-    GameInfo(u64, Result<GameInfo, String>),
+    /// Results for the requested places (missing ones failed).
+    GameInfo(Vec<u64>, Result<Vec<GameInfo>, String>),
+    Wallpaper(Option<Vec<[u8; 3]>>),
     Servers(u64, Result<Vec<Server>, String>),
     AccountVerified(Result<Account, String>),
     Headshots(Vec<(u64, String)>),
@@ -147,6 +149,16 @@ pub struct FlagsState {
     pub editing: Option<(String, String)>,
 }
 
+/// File listings shown in the UI, refreshed on page open and after changes
+/// instead of being read from disk every frame.
+#[derive(Default)]
+pub struct DiskCache {
+    pub snapshots: Vec<maintenance::Snapshot>,
+    pub last_good: Option<maintenance::Snapshot>,
+    pub account_backups: Vec<std::path::PathBuf>,
+    pub extensions: Vec<String>,
+}
+
 #[derive(Default)]
 pub struct MaintState {
     pub targets: Option<Vec<CacheTarget>>,
@@ -165,6 +177,9 @@ pub struct App {
     pub sessions: SessionLog,
 
     pub page: Page,
+    /// Page shown last frame and when it appeared, for the page-enter animation.
+    pub shown_page: Page,
+    pub page_since: Instant,
     pub pal: Palette,
     pub wallpaper_palette: Option<Vec<[u8; 3]>>,
     pub refresh_rate: Option<u32>,
@@ -187,6 +202,9 @@ pub struct App {
     pending_games: HashSet<u64>,
     pub headshots: HashMap<u64, String>,
 
+    pub cache: DiskCache,
+    flags_cache: Option<std::collections::BTreeMap<String, serde_json::Value>>,
+    pub stats: Option<crate::activity::Stats>,
     pub servers: ServersState,
     pub flags: FlagsState,
     pub maint: MaintState,
@@ -200,15 +218,15 @@ pub struct App {
     pub cursor_tex: Option<(config::CursorChoice, egui::TextureHandle)>,
     pub preview_font: Option<String>,
 
-    dirty: bool,
-    last_change: Instant,
+    /// Set when unsaved changes exist; saving waits for a short pause.
+    dirty_since: Option<Instant>,
     startup_target: Option<LaunchTarget>,
 }
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, startup_target: Option<LaunchTarget>) -> Self {
         egui_extras::install_image_loaders(&cc.egui_ctx);
-        crate::ui::install_fonts(&cc.egui_ctx);
+        crate::ui::install_fonts(&cc.egui_ctx, None);
 
         let settings: Settings = config::load_json(&config::settings_path());
         let mut profiles: ProfileStore = config::load_json(&config::profiles_path());
@@ -227,8 +245,8 @@ impl App {
             log::warn!("multi-instance unavailable: {e}");
         }
 
-        let wallpaper_palette = theme::wallpaper_palette();
-        let pal = theme::palette(&settings, wallpaper_palette.as_ref().and_then(|p| p.first().copied()));
+        let wallpaper_palette = None;
+        let pal = theme::palette(&settings, None);
         theme::apply(&cc.egui_ctx, &pal);
 
         let hwnd = window_handle(cc);
@@ -241,6 +259,8 @@ impl App {
             accounts,
             sessions,
             page: Page::Home,
+            shown_page: Page::Home,
+            page_since: Instant::now(),
             pal,
             wallpaper_palette,
             refresh_rate: platform::refresh_rate(),
@@ -259,6 +279,9 @@ impl App {
             games: HashMap::new(),
             pending_games: HashSet::new(),
             headshots: HashMap::new(),
+            cache: DiskCache::default(),
+            flags_cache: None,
+            stats: None,
             servers: ServersState::default(),
             flags: FlagsState::default(),
             maint: MaintState::default(),
@@ -271,15 +294,15 @@ impl App {
             crosshair_tex: None,
             cursor_tex: None,
             preview_font: None,
-            dirty: false,
-            last_change: Instant::now(),
+            dirty_since: None,
             startup_target,
         };
         app.ensure_active_profile();
         let recent: Vec<u64> = app.settings.recent_places.iter().chain(&app.settings.favorite_places).copied().collect();
-        for p in recent {
-            app.request_game(&cc.egui_ctx, p);
-        }
+        app.request_games(&cc.egui_ctx, &recent);
+        // Decoding a large wallpaper is slow; sample it off the UI thread.
+        app.bg(&cc.egui_ctx, || Msg::Wallpaper(theme::wallpaper_palette()));
+        app.refresh_cache();
         app.fetch_headshots(&cc.egui_ctx);
         if app.settings.check_launcher_updates && !app.settings.update_repo.is_empty() {
             app.check_updates(&cc.egui_ctx);
@@ -291,9 +314,39 @@ impl App {
     // State helpers
     // -----------------------------------------------------------------------
 
+    pub fn refresh_cache(&mut self) {
+        self.cache = DiskCache {
+            snapshots: maintenance::list_snapshots().into_iter().take(8).collect(),
+            last_good: maintenance::last_known_good(),
+            account_backups: crate::accounts::list_account_backups().into_iter().take(6).collect(),
+            extensions: crate::mods::list_extensions(),
+        };
+    }
+
+    /// The active profile's final flag set, compiled once per change.
+    pub fn compiled_flags(&mut self) -> &std::collections::BTreeMap<String, serde_json::Value> {
+        if self.flags_cache.is_none() {
+            self.flags_cache = Some(crate::fflags::compile(self.profile()));
+        }
+        self.flags_cache.as_ref().unwrap()
+    }
+
+    /// Play-time statistics, recomputed when sessions change or every few seconds while one is live.
+    pub fn stats(&mut self) -> &crate::activity::Stats {
+        let live = self.sessions.sessions.iter().any(|s| s.ended.is_none());
+        let stale = match &self.stats {
+            None => true,
+            Some(s) => s.revision != self.sessions.revision || s.is_outdated(live),
+        };
+        if stale {
+            self.stats = Some(self.sessions.stats());
+        }
+        self.stats.as_ref().unwrap()
+    }
+
     pub fn mark_dirty(&mut self) {
-        self.dirty = true;
-        self.last_change = Instant::now();
+        self.flags_cache = None;
+        self.dirty_since = Some(Instant::now());
     }
 
     fn save_now(&mut self) {
@@ -306,7 +359,7 @@ impl App {
                 self.toast(ToastKind::Error, format!("Could not save settings: {e}"));
             }
         }
-        self.dirty = false;
+        self.dirty_since = None;
     }
 
     fn ensure_active_profile(&mut self) {
@@ -333,6 +386,7 @@ impl App {
         if self.settings.active_profile != name {
             self.settings.active_profile = name.to_string();
             self.mark_dirty();
+            self.crosshair_tex = None;
             self.toast(ToastKind::Info, format!("Profile: {name}"));
         }
     }
@@ -365,10 +419,23 @@ impl App {
     }
 
     pub fn request_game(&mut self, ctx: &egui::Context, place_id: u64) {
-        if self.games.contains_key(&place_id) || !self.pending_games.insert(place_id) {
+        self.request_games(ctx, &[place_id]);
+    }
+
+    /// Fetches details for any of `places` not already known, in one batched job.
+    pub fn request_games(&mut self, ctx: &egui::Context, places: &[u64]) {
+        let wanted: Vec<u64> = places
+            .iter()
+            .copied()
+            .filter(|p| !self.games.contains_key(p) && self.pending_games.insert(*p))
+            .collect();
+        if wanted.is_empty() {
             return;
         }
-        self.bg(ctx, move || Msg::GameInfo(place_id, roblox_api::game_info(place_id).map_err(|e| format!("{e:#}"))));
+        self.bg(ctx, move || {
+            let res = roblox_api::game_infos(&wanted).map_err(|e| format!("{e:#}"));
+            Msg::GameInfo(wanted, res)
+        });
     }
 
     pub fn fetch_headshots(&self, ctx: &egui::Context) {
@@ -429,7 +496,7 @@ impl App {
             channel: self.settings.roblox_channel.clone(),
             auto_update: self.settings.auto_update_roblox,
             keep_old_versions: self.settings.keep_old_versions,
-            crash_window: Duration::from_secs(self.settings.crash_window_secs.max(5)),
+            crash_window: self.settings.crash_window(),
         };
         self.launching = Some(Progress { stage: "Preparing".into(), fraction: 0.0 });
         let ctx2 = ctx.clone();
@@ -465,13 +532,13 @@ impl App {
             LaunchEvent::Activity { instance, event } => self.handle_activity(ctx, instance, event),
             LaunchEvent::Healthy { profile } => {
                 maintenance::mark_healthy(&profile);
+                self.cache.last_good = maintenance::last_known_good();
                 self.crash_notice = None;
             }
             LaunchEvent::Exited { instance, profile, code, runtime } => {
                 self.end_session(instance);
                 self.instances.retain(|i| i.id != instance);
-                let window = Duration::from_secs(self.settings.crash_window_secs.max(5));
-                let crashed = runtime < window && code != Some(0);
+                let crashed = runtime < self.settings.crash_window() && code != Some(0);
                 maintenance::clear_pending();
                 if crashed {
                     if self.settings.crash_rollback && maintenance::rollback_profile(&mut self.profiles, &profile) {
@@ -489,8 +556,12 @@ impl App {
         }
     }
 
+    fn instance_mut(&mut self, id: u64) -> Option<&mut Instance> {
+        self.instances.iter_mut().find(|i| i.id == id)
+    }
+
     fn end_session(&mut self, instance: u64) {
-        let Some(inst) = self.instances.iter_mut().find(|i| i.id == instance) else { return };
+        let Some(inst) = self.instance_mut(instance) else { return };
         if let Some(id) = inst.session.take() {
             if let Some(s) = self.sessions.get_mut(id) {
                 s.ended.get_or_insert_with(chrono::Local::now);
@@ -525,7 +596,7 @@ impl App {
                     ended: None,
                 });
                 self.sessions.save();
-                if let Some(inst) = self.instances.iter_mut().find(|i| i.id == instance) {
+                if let Some(inst) = self.instance_mut(instance) {
                     inst.place_id = Some(place_id);
                     inst.job_id = Some(job_id);
                     inst.server_ip = None;
@@ -542,7 +613,7 @@ impl App {
                         Err(e) => Msg::Toast(ToastKind::Info, format!("Server location unavailable: {e}")),
                     });
                 }
-                if let Some(inst) = self.instances.iter_mut().find(|i| i.id == instance) {
+                if let Some(inst) = self.instance_mut(instance) {
                     inst.server_ip = Some(server_ip.clone());
                     if let Some(s) = inst.session.and_then(|i| self.sessions.get_mut(i)) {
                         s.server_ip = Some(server_ip);
@@ -552,9 +623,11 @@ impl App {
             ActivityEvent::Teleporting => {}
             ActivityEvent::Left => {
                 self.end_session(instance);
-                if let Some(inst) = self.instances.iter_mut().find(|i| i.id == instance) {
+                if let Some(inst) = self.instance_mut(instance) {
                     inst.place_id = None;
                     inst.job_id = None;
+                    inst.server_ip = None;
+                    inst.location = None;
                 }
             }
         }
@@ -591,17 +664,27 @@ impl App {
 
     fn handle_msg(&mut self, ctx: &egui::Context, msg: Msg) {
         match msg {
-            Msg::GameInfo(place, res) => {
-                self.pending_games.remove(&place);
+            Msg::GameInfo(places, res) => {
+                for p in &places {
+                    self.pending_games.remove(p);
+                }
                 match res {
-                    Ok(info) => {
-                        for s in self.sessions.sessions.iter_mut().filter(|s| s.place_id == place && s.name.is_empty()) {
-                            s.name = info.name.clone();
+                    Ok(infos) => {
+                        for info in infos {
+                            for s in self.sessions.sessions.iter_mut().filter(|s| s.place_id == info.place_id && s.name.is_empty()) {
+                                s.name = info.name.clone();
+                            }
+                            self.games.insert(info.place_id, info);
                         }
-                        self.games.insert(place, info);
                         self.update_presence();
                     }
-                    Err(e) => log::warn!("game info for {place}: {e}"),
+                    Err(e) => log::warn!("game info for {places:?}: {e}"),
+                }
+            }
+            Msg::Wallpaper(palette) => {
+                self.wallpaper_palette = palette;
+                if self.settings.accent == crate::config::AccentMode::Wallpaper {
+                    self.refresh_theme(ctx);
                 }
             }
             Msg::Servers(place, res) => {
@@ -641,7 +724,7 @@ impl App {
             }
             Msg::Headshots(list) => self.headshots.extend(list),
             Msg::Location(instance, label) => {
-                if let Some(inst) = self.instances.iter_mut().find(|i| i.id == instance) {
+                if let Some(inst) = self.instance_mut(instance) {
                     inst.location = Some(label.clone());
                     if let Some(s) = inst.session.and_then(|i| self.sessions.get_mut(i)) {
                         s.location = Some(label);
@@ -685,27 +768,12 @@ impl App {
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
+        use egui::Key::*;
+        const PROFILE_KEYS: [egui::Key; 9] = [Num1, Num2, Num3, Num4, Num5, Num6, Num7, Num8, Num9];
         let (switch_to, play) = ctx.input(|i| {
-            let mut switch_to = None;
-            if i.modifiers.command {
-                let keys = [
-                    egui::Key::Num1,
-                    egui::Key::Num2,
-                    egui::Key::Num3,
-                    egui::Key::Num4,
-                    egui::Key::Num5,
-                    egui::Key::Num6,
-                    egui::Key::Num7,
-                    egui::Key::Num8,
-                    egui::Key::Num9,
-                ];
-                for (n, k) in keys.iter().enumerate() {
-                    if i.key_pressed(*k) {
-                        switch_to = Some(n);
-                    }
-                }
-            }
-            (switch_to, i.modifiers.command && i.key_pressed(egui::Key::Enter))
+            let cmd = i.modifiers.command;
+            let switch_to = cmd.then(|| PROFILE_KEYS.iter().position(|k| i.key_pressed(*k))).flatten();
+            (switch_to, cmd && i.key_pressed(Enter))
         });
         if let Some(n) = switch_to {
             if let Some(name) = self.profiles.profiles.get(n).map(|p| p.name.clone()) {
@@ -745,16 +813,16 @@ impl eframe::App for App {
             }
         }
         ctx.set_zoom_factor(self.settings.ui_scale.unwrap_or(1.0));
-        let animation_time = if self.settings.reduce_motion { 0.0 } else { 1.0 / 12.0 };
+        let animation_time = if self.settings.reduce_motion { 0.0 } else { egui::Style::default().animation_time };
         ctx.style_mut(|s| s.animation_time = animation_time);
         self.handle_shortcuts(ctx);
 
         crate::ui::draw(self, ctx);
 
-        if self.dirty && self.last_change.elapsed() > Duration::from_millis(600) {
-            self.save_now();
-        } else if self.dirty {
-            ctx.request_repaint_after(Duration::from_millis(650));
+        match self.dirty_since {
+            Some(t) if t.elapsed() > Duration::from_millis(600) => self.save_now(),
+            Some(_) => ctx.request_repaint_after(Duration::from_millis(650)),
+            None => {}
         }
         if !self.instances.is_empty() || !self.toasts.is_empty() {
             ctx.request_repaint_after(Duration::from_secs(1));

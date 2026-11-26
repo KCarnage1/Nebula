@@ -22,11 +22,11 @@ fn minutes_label(m: f64) -> String {
 }
 
 /// Vertical bar chart of minutes played per day, with hover tooltips.
-fn daily_chart(ui: &mut Ui, pal: &Palette, data: &[(chrono::NaiveDate, f64)]) {
+fn daily_chart(ui: &mut Ui, pal: &Palette, data: &[(chrono::NaiveDate, f64)], grow: f32) {
     let height = 210.0;
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
     let painter = ui.painter_at(rect);
-    let axis_w = 44.0;
+    let axis_w = 60.0;
     let label_h = 22.0;
     let plot = egui::Rect::from_min_max(rect.min + Vec2::new(axis_w, 8.0), rect.max - Vec2::new(0.0, label_h));
     let max = nice_max(data.iter().map(|d| d.1).fold(0.0, f64::max));
@@ -41,7 +41,7 @@ fn daily_chart(ui: &mut Ui, pal: &Palette, data: &[(chrono::NaiveDate, f64)]) {
             egui::pos2(plot.left() - 8.0, y),
             egui::Align2::RIGHT_CENTER,
             minutes_label(max * frac as f64),
-            egui::FontId::proportional(11.0),
+            egui::FontId::proportional(12.0),
             pal.text_weak,
         );
     }
@@ -53,7 +53,10 @@ fn daily_chart(ui: &mut Ui, pal: &Palette, data: &[(chrono::NaiveDate, f64)]) {
     let mut tip = None;
     for (i, (day, mins)) in data.iter().enumerate() {
         let cx = plot.left() + slot * (i as f32 + 0.5);
-        let h = (plot.height() * (*mins / max) as f32).max(if *mins > 0.0 { 3.0 } else { 0.0 });
+        // Bars rise in a stagger from left to right as the page opens.
+        let stagger = ((grow * 1.6) - i as f32 / n * 0.6).clamp(0.0, 1.0);
+        let h = (plot.height() * (*mins / max) as f32 * super::anim::ease_out_cubic(stagger))
+            .max(if *mins > 0.0 && stagger > 0.0 { 3.0 } else { 0.0 });
         let bar = egui::Rect::from_min_max(egui::pos2(cx - bar_w / 2.0, plot.bottom() - h), egui::pos2(cx + bar_w / 2.0, plot.bottom()));
         let column = egui::Rect::from_min_max(egui::pos2(cx - slot / 2.0, plot.top()), egui::pos2(cx + slot / 2.0, plot.bottom()));
         let hovered = hover.is_some_and(|p| column.contains(p));
@@ -71,7 +74,7 @@ fn daily_chart(ui: &mut Ui, pal: &Palette, data: &[(chrono::NaiveDate, f64)]) {
                 egui::pos2(cx, plot.bottom() + 6.0),
                 egui::Align2::CENTER_TOP,
                 day.format("%a").to_string().chars().next().unwrap_or(' ').to_string() + &day.format(" %d").to_string(),
-                egui::FontId::proportional(10.5),
+                egui::FontId::proportional(12.0),
                 pal.text_weak,
             );
         }
@@ -85,7 +88,7 @@ fn daily_chart(ui: &mut Ui, pal: &Palette, data: &[(chrono::NaiveDate, f64)]) {
 }
 
 /// Horizontal bars for the most-played experiences, direct-labeled.
-fn top_games(ui: &mut Ui, pal: &Palette, games: &[(String, f64)]) {
+fn top_games(ui: &mut Ui, pal: &Palette, games: &[(String, f64)], grow: f32) {
     let max = games.iter().map(|g| g.1).fold(0.0, f64::max).max(0.01);
     for (name, hours) in games {
         ui.horizontal(|ui| {
@@ -94,7 +97,7 @@ fn top_games(ui: &mut Ui, pal: &Palette, games: &[(String, f64)]) {
             let w = (ui.available_width() - 80.0).max(40.0);
             let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 14.0), Sense::hover());
             let mut bar = rect;
-            bar.set_width((rect.width() * (*hours / max) as f32).max(4.0));
+            bar.set_width((rect.width() * (*hours / max) as f32 * grow).max(4.0));
             ui.painter().rect_filled(bar, CornerRadius { nw: 0, sw: 0, ne: 4, se: 4 }, pal.accent);
             resp.on_hover_text(format!("{name}: {:.1} hours", hours));
             ui.label(RichText::new(minutes_label(hours * 60.0)).size(12.5).color(pal.text_weak));
@@ -106,18 +109,9 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     let pal = app.pal;
     page_header(ui, &pal, "Activity", "Your play sessions, tracked from the Roblox client log.");
 
-    let week = app.sessions.minutes_per_day(7).iter().map(|d| d.1).sum::<f64>();
-    let total_sessions = app.sessions.sessions.len();
-    let top = app.sessions.top_games(6);
-    let streak = {
-        let days = app.sessions.minutes_per_day(365);
-        let mut it = days.iter().rev().peekable();
-        // Today counts once you play; until then the streak runs through yesterday.
-        if it.peek().is_some_and(|d| d.1 == 0.0) {
-            it.next();
-        }
-        it.take_while(|d| d.1 > 0.0).count()
-    };
+    let stats = app.stats();
+    let (week, total_sessions, streak) = (stats.week_minutes, stats.total_sessions, stats.streak);
+    let (top, last_14) = (stats.top.clone(), stats.last_14.clone());
 
     let gap = 12.0;
     let w = ((ui.available_width() - gap * 3.0) / 4.0 - 34.0).max(110.0);
@@ -127,20 +121,22 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         stat_tile(ui, &pal, "Sessions", &total_sessions.to_string(), "all time", w);
         stat_tile(ui, &pal, "Daily streak", &format!("{streak} day{}", if streak == 1 { "" } else { "s" }), "consecutive days played", w);
         let fav = top.first().map(|t| t.0.clone()).unwrap_or_else(|| "n/a".into());
-        stat_tile(ui, &pal, "Most played", &truncate(&fav, 14), "by total time", w);
+        stat_tile(ui, &pal, "Most played", &fav, "by total time", w);
     });
     ui.add_space(12.0);
 
     card(ui, &pal, |ui| {
         section(ui, &pal, "Play time, last 14 days", "");
-        daily_chart(ui, &pal, &app.sessions.minutes_per_day(14));
+        let grow = super::anim::progress(ui.ctx(), app.page_since, 0.9, app.settings.reduce_motion);
+        daily_chart(ui, &pal, &last_14, grow);
     });
     ui.add_space(12.0);
 
     if !top.is_empty() {
         card(ui, &pal, |ui| {
             section(ui, &pal, "Most played", "Total time per experience.");
-            top_games(ui, &pal, &top);
+            let grow = super::anim::progress(ui.ctx(), app.page_since, 0.7, app.settings.reduce_motion);
+            top_games(ui, &pal, &top, grow);
         });
         ui.add_space(12.0);
     }
@@ -193,12 +189,4 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             }
         });
     });
-}
-
-fn truncate(s: &str, n: usize) -> String {
-    if s.chars().count() > n {
-        format!("{}…", s.chars().take(n - 1).collect::<String>())
-    } else {
-        s.to_string()
-    }
 }

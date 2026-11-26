@@ -2,6 +2,7 @@
 
 mod accounts;
 mod activity;
+pub mod anim;
 mod customize;
 mod flags;
 mod home;
@@ -12,21 +13,64 @@ mod servers;
 mod settings;
 pub mod widgets;
 
+pub use egui_phosphor::regular as icon;
+
 use crate::app::{App, Page, ToastKind};
 use egui::{Align, Color32, CornerRadius, Layout, Margin, RichText, Sense, Stroke, Vec2};
 use std::time::Duration;
 
 const ICON_PNG: &[u8] = include_bytes!("../../assets/icon-256.png");
 
-/// Registers the font families the UI references, so they always exist.
-pub fn install_fonts(ctx: &egui::Context) {
+/// Display face for titles (Russo One) and the semibold body face used for emphasis.
+pub const DISPLAY_FONT: &str = "display";
+pub const STRONG_FONT: &str = "strong";
+pub const PREVIEW_FONT: &str = "preview";
+
+/// Builds the font set: Chakra Petch for UI text, Russo One for titles, Phosphor
+/// icons as a fallback in every family, and an optional user font for previews.
+pub fn install_fonts(ctx: &egui::Context, preview: Option<Vec<u8>>) {
+    use egui::{FontData, FontFamily};
+    use std::sync::Arc;
     let mut fonts = egui::FontDefinitions::default();
-    let proportional = fonts.families[&egui::FontFamily::Proportional].clone();
-    fonts.families.insert(egui::FontFamily::Name("preview".into()), proportional);
+    let add = |fonts: &mut egui::FontDefinitions, name: &str, bytes: &'static [u8]| {
+        fonts.font_data.insert(name.into(), Arc::new(FontData::from_static(bytes)));
+    };
+    add(&mut fonts, "chakra", include_bytes!("../../assets/fonts/ChakraPetch-Regular.ttf"));
+    add(&mut fonts, "chakra-semibold", include_bytes!("../../assets/fonts/ChakraPetch-SemiBold.ttf"));
+    add(&mut fonts, "russo", include_bytes!("../../assets/fonts/RussoOne-Regular.ttf"));
+    egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
+
+    // Fallbacks after the primary face: icons first, then egui's defaults (symbols, emoji).
+    let defaults: Vec<String> = fonts.families[&FontFamily::Proportional]
+        .iter()
+        .filter(|f| f.as_str() != "phosphor")
+        .cloned()
+        .collect();
+    let family = |primary: &str| -> Vec<String> {
+        let mut v = vec![primary.to_string(), "phosphor".to_string()];
+        v.extend(defaults.iter().cloned());
+        v
+    };
+    fonts.families.insert(FontFamily::Proportional, family("chakra"));
+    fonts.families.insert(FontFamily::Name(STRONG_FONT.into()), family("chakra-semibold"));
+    fonts.families.insert(FontFamily::Name(DISPLAY_FONT.into()), family("russo"));
+    let preview_family = match preview {
+        Some(bytes) => {
+            fonts.font_data.insert("user-preview".into(), Arc::new(FontData::from_owned(bytes)));
+            family("user-preview")
+        }
+        None => family("chakra"),
+    };
+    fonts.families.insert(FontFamily::Name(PREVIEW_FONT.into()), preview_family);
     ctx.set_fonts(fonts);
 }
 
 pub fn draw(app: &mut App, ctx: &egui::Context) {
+    if app.page != app.shown_page {
+        app.shown_page = app.page;
+        app.page_since = std::time::Instant::now();
+        app.refresh_cache();
+    }
     sidebar(app, ctx);
     status_bar(app, ctx);
     let pal = app.pal;
@@ -36,6 +80,10 @@ pub fn draw(app: &mut App, ctx: &egui::Context) {
             egui::ScrollArea::vertical().id_salt(app.page.label()).auto_shrink([false, false]).show(ui, |ui| {
                 let max_w = 1040.0f32.min(ui.available_width());
                 ui.set_max_width(max_w);
+                // Page enter: fade in while sliding up a few pixels.
+                let t = anim::progress(ui.ctx(), app.page_since, 0.28, app.settings.reduce_motion);
+                ui.multiply_opacity(t);
+                ui.add_space((1.0 - t) * 16.0);
                 match app.page {
                     Page::Home => home::show(app, ui),
                     Page::Servers => servers::show(app, ui),
@@ -73,20 +121,21 @@ fn sidebar(app: &mut App, ctx: &egui::Context) {
                 );
                 ui.vertical(|ui| {
                     ui.add_space(1.0);
-                    ui.label(RichText::new("Nebula").size(20.0).strong().color(pal.text));
+                    ui.label(widgets::display("Nebula", 21.0).color(pal.text));
                     ui.label(RichText::new("Launcher").size(12.0).color(pal.text_weak));
                 });
             });
             ui.add_space(18.0);
 
+            // The selection pill is painted beneath the items and glides between them.
+            let pill_slot = ui.painter().add(egui::Shape::Noop);
+            let mut selected_rect = None;
             for page in Page::ALL {
                 let selected = app.page == page;
                 let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 38.0), Sense::click());
-                let hover = ui.ctx().animate_bool_responsive(resp.id, resp.hovered() || selected);
+                let hover = ui.ctx().animate_bool_responsive(resp.id, resp.hovered() && !selected);
                 if selected {
-                    ui.painter().rect_filled(rect, 10.0, pal.accent_soft);
-                    let bar = egui::Rect::from_min_size(rect.left_top() + Vec2::new(0.0, 9.0), Vec2::new(3.0, 20.0));
-                    ui.painter().rect_filled(bar, 2.0, pal.accent);
+                    selected_rect = Some(rect);
                 } else if hover > 0.0 {
                     ui.painter().rect_filled(rect, 10.0, widgets::lerp_color(Color32::TRANSPARENT, pal.card_hover, hover));
                 }
@@ -95,14 +144,14 @@ fn sidebar(app: &mut App, ctx: &egui::Context) {
                     rect.left_center() + Vec2::new(16.0, 0.0),
                     egui::Align2::LEFT_CENTER,
                     page.icon(),
-                    egui::FontId::proportional(16.0),
+                    egui::FontId::proportional(18.0),
                     if selected { pal.accent } else { color },
                 );
                 ui.painter().text(
                     rect.left_center() + Vec2::new(44.0, 0.0),
                     egui::Align2::LEFT_CENTER,
                     page.label(),
-                    egui::FontId::proportional(14.5),
+                    egui::FontId::new(15.0, egui::FontFamily::Name(STRONG_FONT.into())),
                     color,
                 );
                 if resp.clicked() {
@@ -110,9 +159,22 @@ fn sidebar(app: &mut App, ctx: &egui::Context) {
                 }
                 ui.add_space(2.0);
             }
+            if let Some(target) = selected_rect {
+                let secs = if app.settings.reduce_motion { 0.0 } else { 0.22 };
+                let y = ui.ctx().animate_value_with_time(egui::Id::new("nav-pill"), target.top(), secs);
+                let pill = egui::Rect::from_min_size(egui::pos2(target.left(), y), target.size());
+                let bar = egui::Rect::from_min_size(pill.left_top() + Vec2::new(0.0, 9.0), Vec2::new(3.0, 20.0));
+                ui.painter().set(
+                    pill_slot,
+                    egui::Shape::Vec(vec![
+                        egui::Shape::rect_filled(pill, 10.0, pal.accent_soft),
+                        egui::Shape::rect_filled(bar, 2.0, pal.accent),
+                    ]),
+                );
+            }
 
             ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-                ui.label(RichText::new(format!("v{}", env!("CARGO_PKG_VERSION"))).size(11.0).color(pal.text_weak));
+                ui.label(RichText::new(format!("v{}", env!("CARGO_PKG_VERSION"))).size(12.0).color(pal.text_weak));
                 ui.add_space(4.0);
                 let account = app
                     .settings
@@ -120,9 +182,9 @@ fn sidebar(app: &mut App, ctx: &egui::Context) {
                     .and_then(|id| app.accounts.get(id))
                     .map(|a| a.display_name.clone())
                     .unwrap_or_else(|| "Roblox app login".into());
-                chip(ui, &pal, "👤", &account);
+                chip(ui, &pal, icon::USER_CIRCLE, &account);
                 let idx = app.active_profile_index();
-                chip(ui, &pal, "📁", &format!("{}  ·  Ctrl+{}", app.settings.active_profile, idx + 1));
+                chip(ui, &pal, icon::STACK, &format!("{}  ·  Ctrl+{}", app.settings.active_profile, idx + 1));
             });
         });
 }
@@ -160,16 +222,17 @@ fn status_bar(app: &mut App, ctx: &egui::Context) {
                     ui.label(RichText::new(&p.stage).size(12.5).color(pal.text));
                     ui.add(
                         egui::ProgressBar::new(p.fraction)
+                            .animate(!app.settings.reduce_motion)
                             .desired_width(220.0)
                             .desired_height(8.0)
                             .fill(pal.accent)
                             .corner_radius(CornerRadius::same(4)),
                     );
                 } else if app.instances.is_empty() {
-                    ui.label(RichText::new("●").color(pal.text_weak).size(10.0));
+                    ui.label(RichText::new("●").color(pal.text_weak).size(12.0));
                     ui.label(RichText::new("Ready").size(12.5).color(pal.text_weak));
                 } else {
-                    ui.label(RichText::new("●").color(pal.good).size(10.0));
+                    ui.label(RichText::new("●").color(pal.good).size(12.0));
                     let n = app.instances.len();
                     ui.label(
                         RichText::new(format!("{n} Roblox client{} running", if n == 1 { "" } else { "s" }))
@@ -178,7 +241,7 @@ fn status_bar(app: &mut App, ctx: &egui::Context) {
                     );
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let flags = crate::fflags::compile(app.profile()).len();
+                    let flags = app.compiled_flags().len();
                     ui.label(RichText::new(format!("{flags} flags")).size(12.0).color(pal.text_weak));
                     ui.label(RichText::new("·").color(pal.text_weak));
                     let fps = app.profile().performance.fps_cap;
@@ -192,29 +255,39 @@ fn status_bar(app: &mut App, ctx: &egui::Context) {
 }
 
 fn toasts(app: &mut App, ctx: &egui::Context) {
-    const LIFE: Duration = Duration::from_secs(6);
+    // Toasts auto-dismiss within 3-5 s.
+    const LIFE: Duration = Duration::from_millis(4500);
     app.toasts.retain(|t| t.born.elapsed() < LIFE);
     let pal = app.pal;
+    let reduce = app.settings.reduce_motion;
     let mut dismiss = None;
+    // The newest toast slides the stack in from the right.
+    let slide = app
+        .toasts
+        .last()
+        .map(|t| 1.0 - anim::progress(ctx, t.born, 0.3, reduce))
+        .unwrap_or(0.0);
     egui::Area::new(egui::Id::new("toasts"))
-        .anchor(egui::Align2::RIGHT_BOTTOM, Vec2::new(-18.0, -48.0))
+        .anchor(egui::Align2::RIGHT_BOTTOM, Vec2::new(-18.0 + slide * 60.0, -48.0))
         .order(egui::Order::Foreground)
         .show(ctx, |ui| {
             ui.set_max_width(380.0);
             for (i, t) in app.toasts.iter().enumerate().rev().take(4) {
-                let color = match t.kind {
-                    ToastKind::Info => pal.accent,
-                    ToastKind::Success => pal.good,
-                    ToastKind::Warning => pal.warn,
-                    ToastKind::Error => pal.bad,
+                let (color, glyph) = match t.kind {
+                    ToastKind::Info => (pal.accent, icon::INFO),
+                    ToastKind::Success => (pal.good, icon::CHECK_CIRCLE),
+                    ToastKind::Warning => (pal.warn, icon::WARNING),
+                    ToastKind::Error => (pal.bad, icon::X_CIRCLE),
                 };
-                let icon = match t.kind {
-                    ToastKind::Info => "ℹ",
-                    ToastKind::Success => "✔",
-                    ToastKind::Warning => "⚠",
-                    ToastKind::Error => "✖",
-                };
-                let resp = egui::Frame::new()
+                let age = t.born.elapsed().as_secs_f32();
+                let fade_in = anim::progress(ctx, t.born, 0.25, reduce);
+                let fade_out = if reduce { 1.0 } else { ((LIFE.as_secs_f32() - age) / 0.5).clamp(0.0, 1.0) };
+                if fade_out < 1.0 {
+                    ctx.request_repaint();
+                }
+                let resp = ui.scope(|ui| {
+                    ui.multiply_opacity(fade_in * fade_out);
+                    egui::Frame::new()
                     .fill(pal.panel)
                     .stroke(Stroke::new(1.0f32, color))
                     .corner_radius(CornerRadius::same(12))
@@ -222,12 +295,14 @@ fn toasts(app: &mut App, ctx: &egui::Context) {
                     .shadow(ctx.style().visuals.popup_shadow)
                     .show(ui, |ui| {
                         ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new(icon).color(color).strong());
+                            ui.label(RichText::new(glyph).color(color).size(17.0));
                             ui.label(RichText::new(&t.text).color(pal.text).size(13.5));
                         });
                     })
                     .response
-                    .interact(Sense::click());
+                    .interact(Sense::click())
+                })
+                .inner;
                 if resp.clicked() {
                     dismiss = Some(i);
                 }

@@ -1,3 +1,4 @@
+use super::icon;
 use super::widgets::*;
 use crate::app::{App, Msg, ServerSort};
 use crate::launcher::LaunchTarget;
@@ -47,7 +48,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     ui.add_space(12.0);
 
     let Some(place) = app.servers.place else {
-        info_banner(ui, &pal, pal.accent, "ℹ", "Server ping is the average reported by players already on each server, so it reflects that server's region. The matchmaker ranks by ping first, then server FPS and how full the lobby is.");
+        info_banner(ui, &pal, pal.accent, icon::INFO, "Server ping is the average reported by players already on each server, so it reflects that server's region. The matchmaker ranks by ping first, then server FPS and how full the lobby is.");
         return;
     };
 
@@ -64,8 +65,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                     ui.label(
                         RichText::new(format!(
                             "{} playing · {} visits · {} max per server",
-                            super::home::compact(g.playing),
-                            super::home::compact(g.visits),
+                            compact(g.playing),
+                            compact(g.visits),
                             g.max_players
                         ))
                         .size(12.5)
@@ -86,13 +87,13 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let best = app.servers.list.iter().find(|s| s.score.is_finite()).cloned();
                 ui.add_enabled_ui(best.is_some(), |ui| {
-                    if primary_button(ui, &pal, "⚡ Join best server", Vec2::new(180.0, 36.0)).clicked() {
+                    if primary_button(ui, &pal, &format!("{}  Join best server", icon::LIGHTNING), Vec2::new(180.0, 36.0)).clicked() {
                         if let Some(s) = &best {
                             app.launch(&ctx, LaunchTarget::Place { place_id: place, job_id: Some(s.id.clone()) });
                         }
                     }
                 });
-                if ghost_button(ui, &pal, "⟳ Refresh").clicked() {
+                if ghost_button(ui, &pal, &format!("{}  Refresh", icon::ARROWS_CLOCKWISE)).clicked() {
                     load(app, &ctx, place);
                 }
             });
@@ -131,7 +132,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         return;
     }
     if let Some(e) = &app.servers.error {
-        info_banner(ui, &pal, pal.bad, "✖", e);
+        info_banner(ui, &pal, pal.bad, icon::X_CIRCLE, e);
         return;
     }
 
@@ -182,14 +183,14 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                     });
                     row.col(|ui| {
                         let c = ping_color(&pal, s.ping);
-                        ui.label(RichText::new("●").color(c).size(11.0));
+                        ui.label(RichText::new("●").color(c).size(12.0));
                         ui.label(RichText::new(s.ping.map(|p| format!("{p} ms")).unwrap_or_else(|| "n/a".into())).color(pal.text));
                     });
                     row.col(|ui| {
                         ui.label(RichText::new(format!("{:.0}", s.fps)).color(pal.text));
                     });
                     row.col(|ui| {
-                        let frac = if s.max_players > 0 { s.playing as f32 / s.max_players as f32 } else { 0.0 };
+                        let frac = s.fill();
                         meter(ui, &pal, frac, pal.accent, 100.0);
                         ui.label(RichText::new(format!("{}/{}", s.playing, s.max_players)).color(pal.text));
                     });

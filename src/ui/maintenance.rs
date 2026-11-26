@@ -1,3 +1,4 @@
+use super::icon;
 use super::widgets::*;
 use crate::app::{App, Msg, ToastKind};
 use crate::config::UpdateChannel;
@@ -20,6 +21,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             });
         });
         match app.maint.targets.clone() {
+            // Small (four entries); cloning keeps the borrow of `app` free for the closures below.
             None => {
                 ui.label(RichText::new("Scan to see how much space can be freed.").color(pal.text_weak));
             }
@@ -139,23 +141,27 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             ui.label(RichText::new("Snapshots").strong().color(pal.text));
             if ui.small_button("Take snapshot now").clicked() {
                 match maintenance::take_snapshot(&app.profiles, "manual") {
-                    Ok(_) => app.toast(ToastKind::Success, "Snapshot saved"),
+                    Ok(_) => {
+                        app.refresh_cache();
+                        app.toast(ToastKind::Success, "Snapshot saved");
+                    }
                     Err(e) => app.toast(ToastKind::Error, format!("{e}")),
                 }
             }
         });
-        let good = maintenance::last_known_good();
+        let good = app.cache.last_good.clone();
         if let Some(g) = &good {
             ui.label(RichText::new(format!("Last known good: {}", g.created.map(|c| c.format("%b %d %H:%M").to_string()).unwrap_or_default())).size(12.5).color(pal.good));
         }
-        for snap in maintenance::list_snapshots().into_iter().take(8) {
+        for snap in app.cache.snapshots.clone() {
             ui.horizontal(|ui| {
-                let when = snap.snapshot.created.map(|c| c.format("%b %d %H:%M:%S").to_string()).unwrap_or_default();
-                ui.label(RichText::new(format!("{when} · {} · {} profiles", snap.snapshot.reason, snap.snapshot.profiles.len())).size(12.5).color(pal.text_weak));
-                if ui.small_button("Restore").clicked() && !snap.snapshot.profiles.is_empty() {
+                let when = snap.created.map(|c| c.format("%b %d %H:%M:%S").to_string()).unwrap_or_default();
+                ui.label(RichText::new(format!("{when} · {} · {} profiles", snap.reason, snap.profiles.len())).size(12.5).color(pal.text_weak));
+                if ui.small_button("Restore").clicked() && !snap.profiles.is_empty() {
                     let _ = maintenance::take_snapshot(&app.profiles, "before restore");
-                    app.profiles.profiles = snap.snapshot.profiles.clone();
+                    app.profiles.profiles = snap.profiles.clone();
                     app.mark_dirty();
+                    app.refresh_cache();
                     app.toast(ToastKind::Success, format!("Restored snapshot from {when}"));
                 }
             });
@@ -195,7 +201,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             ui.label(RichText::new(e).size(12.5).color(pal.warn));
         }
         if let Some(r) = app.maint.update.clone() {
-            info_banner(ui, &pal, pal.accent, "⬆", &format!("{} is available on the {} channel.", r.name.clone().unwrap_or(r.tag_name.clone()), app.settings.launcher_channel.label()));
+            info_banner(ui, &pal, pal.accent, icon::ARROW_CIRCLE_UP, &format!("{} is available on the {} channel.", r.name.clone().unwrap_or(r.tag_name.clone()), app.settings.launcher_channel.label()));
             if let Some(body) = &r.body {
                 ui.collapsing("Release notes", |ui| {
                     ui.label(RichText::new(body).size(12.5).color(pal.text_weak));
@@ -258,7 +264,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                         log::Level::Warn => pal.warn,
                         _ => pal.text_weak,
                     };
-                    ui.label(RichText::new(format!("{}  {}", l.time.format("%H:%M:%S"), l.text)).monospace().size(11.5).color(color));
+                    ui.label(RichText::new(format!("{}  {}", l.time.format("%H:%M:%S"), l.text)).monospace().size(12.0).color(color));
                 }
             });
         });

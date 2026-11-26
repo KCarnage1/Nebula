@@ -4,8 +4,9 @@
 use crate::config::{AccentMode, Settings, ThemeMode};
 use egui::{Color32, CornerRadius, Shadow, Stroke, Visuals};
 
+/// Accent presets. "Nebula" is the Gaming palette primary (#7C3AED).
 pub const ACCENTS: [(&str, [u8; 3]); 6] = [
-    ("Nebula", [139, 92, 246]),
+    ("Nebula", [124, 58, 237]),
     ("Glacier", [34, 211, 238]),
     ("Emerald", [16, 185, 129]),
     ("Ember", [249, 115, 22]),
@@ -75,38 +76,39 @@ pub fn palette(settings: &Settings, wallpaper_accent: Option<[u8; 3]>) -> Palett
     };
     let a = adapt_accent(base, dark);
     let on_accent = if luminance(a) > 0.45 { Color32::from_rgb(12, 12, 16) } else { Color32::WHITE };
+    // Surfaces follow a "Modern Dark" ramp: deep indigo, never pure black.
     if dark {
         Palette {
             dark,
-            bg: Color32::from_rgb(11, 12, 17),
-            panel: Color32::from_rgb(17, 19, 26),
-            card: Color32::from_rgb(23, 26, 35),
-            card_hover: Color32::from_rgb(30, 34, 45),
-            stroke: Color32::from_rgb(38, 43, 56),
-            text: Color32::from_rgb(232, 234, 240),
-            text_weak: Color32::from_rgb(140, 148, 166),
+            bg: Color32::from_rgb(15, 15, 35),
+            panel: Color32::from_rgb(19, 19, 42),
+            card: Color32::from_rgb(30, 28, 53),
+            card_hover: Color32::from_rgb(39, 39, 59),
+            stroke: Color32::from_rgb(46, 44, 72),
+            text: Color32::from_rgb(226, 232, 240),
+            text_weak: Color32::from_rgb(148, 163, 184),
             accent: rgb(a),
-            accent_soft: Color32::from_rgba_unmultiplied(a[0], a[1], a[2], 38),
+            accent_soft: Color32::from_rgba_unmultiplied(a[0], a[1], a[2], 40),
             on_accent,
-            good: Color32::from_rgb(52, 211, 153),
-            warn: Color32::from_rgb(251, 191, 36),
-            bad: Color32::from_rgb(248, 113, 113),
+            good: Color32::from_rgb(34, 197, 94),
+            warn: Color32::from_rgb(245, 158, 11),
+            bad: Color32::from_rgb(239, 68, 68),
         }
     } else {
         Palette {
             dark,
-            bg: Color32::from_rgb(243, 244, 248),
-            panel: Color32::from_rgb(250, 251, 253),
+            bg: Color32::from_rgb(245, 245, 250),
+            panel: Color32::from_rgb(250, 250, 253),
             card: Color32::WHITE,
-            card_hover: Color32::from_rgb(246, 247, 251),
-            stroke: Color32::from_rgb(222, 225, 233),
-            text: Color32::from_rgb(20, 23, 31),
-            text_weak: Color32::from_rgb(98, 106, 124),
+            card_hover: Color32::from_rgb(241, 241, 248),
+            stroke: Color32::from_rgb(226, 232, 240),
+            text: Color32::from_rgb(15, 23, 42),
+            text_weak: Color32::from_rgb(71, 85, 105),
             accent: rgb(a),
             accent_soft: Color32::from_rgba_unmultiplied(a[0], a[1], a[2], 30),
             on_accent,
-            good: Color32::from_rgb(5, 150, 105),
-            warn: Color32::from_rgb(180, 120, 0),
+            good: Color32::from_rgb(21, 128, 61),
+            warn: Color32::from_rgb(180, 83, 9),
             bad: Color32::from_rgb(220, 38, 38),
         }
     }
@@ -122,7 +124,7 @@ pub fn apply(ctx: &egui::Context, p: &Palette) {
     v.hyperlink_color = p.accent;
     v.selection.bg_fill = p.accent;
     v.selection.stroke = Stroke::new(1.0f32, p.on_accent);
-    v.window_corner_radius = CornerRadius::same(14);
+    v.window_corner_radius = CornerRadius::same(16);
     v.menu_corner_radius = CornerRadius::same(10);
     v.window_stroke = Stroke::new(1.0f32, p.stroke);
     v.window_shadow = Shadow { offset: [0, 8], blur: 28, spread: 0, color: Color32::from_black_alpha(if p.dark { 110 } else { 40 }) };
@@ -130,7 +132,7 @@ pub fn apply(ctx: &egui::Context, p: &Palette) {
     v.slider_trailing_fill = true;
     v.handle_shape = egui::style::HandleShape::Circle;
 
-    let r = CornerRadius::same(8);
+    let r = CornerRadius::same(10);
     let w = &mut v.widgets;
     w.noninteractive.bg_fill = p.card;
     w.noninteractive.weak_bg_fill = p.card;
@@ -157,19 +159,26 @@ pub fn apply(ctx: &egui::Context, p: &Palette) {
     w.active.corner_radius = r;
 
     w.open = w.hovered;
+
+    // Keyboard focus stays visible: a 2px accent ring.
+    v.selection.stroke = Stroke::new(2.0f32, p.accent);
     ctx.set_visuals(v);
 
     ctx.style_mut(|s| {
+        // 4/8 spacing scale.
         s.spacing.item_spacing = egui::vec2(8.0, 8.0);
-        s.spacing.button_padding = egui::vec2(12.0, 6.0);
-        s.spacing.interact_size.y = 30.0;
+        s.spacing.button_padding = egui::vec2(14.0, 8.0);
+        s.spacing.interact_size.y = 32.0;
         s.spacing.slider_width = 220.0;
         s.spacing.combo_width = 180.0;
-        use egui::{FontFamily::Proportional, FontId, TextStyle};
-        s.text_styles.insert(TextStyle::Heading, FontId::new(24.0, Proportional));
-        s.text_styles.insert(TextStyle::Body, FontId::new(14.5, Proportional));
-        s.text_styles.insert(TextStyle::Button, FontId::new(14.5, Proportional));
-        s.text_styles.insert(TextStyle::Small, FontId::new(12.0, Proportional));
+        use egui::{FontFamily, FontId, TextStyle};
+        let body = FontFamily::Proportional;
+        let display = FontFamily::Name(crate::ui::DISPLAY_FONT.into());
+        s.text_styles.insert(TextStyle::Heading, FontId::new(24.0, display));
+        s.text_styles.insert(TextStyle::Body, FontId::new(15.0, body.clone()));
+        s.text_styles.insert(TextStyle::Button, FontId::new(15.0, FontFamily::Name(crate::ui::STRONG_FONT.into())));
+        s.text_styles.insert(TextStyle::Small, FontId::new(12.0, body));
+        s.text_styles.insert(TextStyle::Monospace, FontId::new(13.0, FontFamily::Monospace));
     });
 }
 

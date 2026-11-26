@@ -74,12 +74,6 @@ pub struct Snapshot {
     pub profiles: Vec<Profile>,
 }
 
-#[derive(Debug, Clone)]
-pub struct SnapshotEntry {
-    pub path: PathBuf,
-    pub snapshot: Snapshot,
-}
-
 pub fn take_snapshot(store: &ProfileStore, reason: &str) -> anyhow::Result<PathBuf> {
     let now = chrono::Local::now();
     let path = paths::get().backups.join(format!("snapshot-{}.json", now.format("%Y%m%d-%H%M%S%.3f")));
@@ -91,22 +85,14 @@ pub fn take_snapshot(store: &ProfileStore, reason: &str) -> anyhow::Result<PathB
     Ok(path)
 }
 
-pub fn list_snapshots() -> Vec<SnapshotEntry> {
-    let mut v: Vec<SnapshotEntry> = std::fs::read_dir(&paths::get().backups)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("snapshot-")))
-        .map(|path| SnapshotEntry { snapshot: config::load_json(&path), path })
-        .collect();
-    v.sort_by(|a, b| b.path.cmp(&a.path));
-    v
+pub fn list_snapshots() -> Vec<Snapshot> {
+    paths::list_prefixed(&paths::get().backups, "snapshot-").iter().map(|p| config::load_json(p)).collect()
 }
 
+/// Deletes all but the newest `keep` snapshots. Only file names are needed.
 fn prune_snapshots(keep: usize) {
-    for old in list_snapshots().into_iter().skip(keep) {
-        let _ = std::fs::remove_file(old.path);
+    for old in paths::list_prefixed(&paths::get().backups, "snapshot-").into_iter().skip(keep) {
+        let _ = std::fs::remove_file(old);
     }
 }
 

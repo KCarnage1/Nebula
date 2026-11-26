@@ -1,3 +1,4 @@
+use super::icon;
 use super::widgets::*;
 use crate::app::{App, Page, ToastKind};
 use crate::launcher::LaunchTarget;
@@ -10,13 +11,13 @@ pub fn show(app: &mut App, ui: &mut Ui) {
 
     if let Some(pending) = app.crash_notice.clone() {
         egui::Frame::new()
-            .fill(Color32::from_rgba_unmultiplied(pal.warn.r(), pal.warn.g(), pal.warn.b(), 26))
+            .fill(tint(pal.warn, 26))
             .stroke(Stroke::new(1.0f32, pal.warn))
             .corner_radius(CornerRadius::same(12))
             .inner_margin(Margin::same(14))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(RichText::new("⚠  The last launch didn't finish starting").strong().color(pal.text));
+                ui.label(RichText::new(format!("{}  The last launch didn't finish starting", icon::WARNING)).strong().color(pal.text));
                 ui.label(
                     RichText::new(format!(
                         "Profile '{}' may have settings that stop Roblox from starting. Roll back to the last configuration that worked?",
@@ -97,14 +98,16 @@ fn hero(app: &mut App, ui: &mut Ui) {
     let resp = egui::Frame::new()
         .fill(pal.card)
         .stroke(Stroke::new(1.0f32, pal.stroke))
-        .corner_radius(CornerRadius::same(18))
-        .inner_margin(Margin::same(24))
+        .corner_radius(CornerRadius::same(20))
+        .inner_margin(Margin::same(28))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
+            // Background layer reserved before content, filled once the card's size is known.
+            let backdrop = ui.painter().add(egui::Shape::Noop);
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
-                    ui.label(RichText::new("Ready when you are").size(13.0).color(pal.accent));
-                    ui.label(RichText::new("Launch Roblox").size(30.0).strong().color(pal.text));
+                    ui.label(strong("READY WHEN YOU ARE").size(12.0).color(pal.accent));
+                    ui.label(display("Launch Roblox", 34.0).color(pal.text));
                     let p = app.profile();
                     ui.label(
                         RichText::new(format!("{} · {}", p.name, p.description)).color(pal.text_weak),
@@ -115,7 +118,7 @@ fn hero(app: &mut App, ui: &mut Ui) {
                         let names: Vec<String> = app.profiles.profiles.iter().map(|p| p.name.clone()).collect();
                         let mut selected = app.settings.active_profile.clone();
                         egui::ComboBox::from_id_salt("home-profile")
-                            .selected_text(format!("📁  {selected}"))
+                            .selected_text(format!("{}  {selected}", icon::STACK))
                             .width(170.0)
                             .show_ui(ui, |ui| {
                                 for (i, n) in names.iter().enumerate() {
@@ -134,7 +137,7 @@ fn hero(app: &mut App, ui: &mut Ui) {
                             .unwrap_or_else(|| "Roblox app login".into());
                         let mut acc = app.settings.active_account;
                         egui::ComboBox::from_id_salt("home-account")
-                            .selected_text(format!("👤  {current}"))
+                            .selected_text(format!("{}  {current}", icon::USER_CIRCLE))
                             .width(190.0)
                             .show_ui(ui, |ui| {
                                 ui.selectable_value(&mut acc, None, "Roblox app login");
@@ -150,17 +153,40 @@ fn hero(app: &mut App, ui: &mut Ui) {
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let busy = app.launching.is_some();
-                    let label = if busy { "Launching…" } else { "▶  Play" };
-                    ui.add_enabled_ui(!busy, |ui| {
-                        if primary_button(ui, &pal, label, Vec2::new(170.0, 56.0))
-                            .on_hover_text("Ctrl+Enter")
-                            .clicked()
-                        {
-                            app.launch(&ctx, LaunchTarget::App);
-                        }
-                    });
+                    let label = if busy { "Launching…".to_string() } else { format!("{}  Play", icon::PLAY) };
+                    let glow_slot = ui.painter().add(egui::Shape::Noop);
+                    let play = ui
+                        .add_enabled_ui(!busy, |ui| primary_button(ui, &pal, &label, Vec2::new(170.0, 56.0)).on_hover_text("Ctrl+Enter"))
+                        .inner;
+                    if play.clicked() {
+                        app.launch(&ctx, LaunchTarget::App);
+                    }
+                    if !app.settings.reduce_motion {
+                        // Breathing halo; brighter while hovered.
+                        let time = ui.input(|i| i.time) as f32;
+                        let breath = 0.5 + 0.5 * (time * 2.2).sin();
+                        let hover = ui.ctx().animate_bool(play.id.with("halo"), play.hovered());
+                        let grow = 3.0 + 5.0 * breath + 4.0 * hover;
+                        let alpha = (40.0 + 50.0 * breath + 70.0 * hover) as u8;
+                        let a = pal.accent;
+                        ui.painter().set(
+                            glow_slot,
+                            egui::Shape::rect_filled(
+                                play.rect.expand(grow),
+                                CornerRadius::same(12 + grow as u8),
+                                Color32::from_rgba_unmultiplied(a.r(), a.g(), a.b(), alpha / 3),
+                            ),
+                        );
+                    }
                 });
             });
+            if !app.settings.reduce_motion {
+                let rect = ui.min_rect().expand(27.0);
+                let time = ui.input(|i| i.time);
+                ui.painter().set(backdrop, egui::Shape::Vec(super::anim::nebula(rect, time, pal.accent, pal.dark)));
+                // Keep the ambient motion smooth without spinning the CPU.
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
+            }
         })
         .response;
     // Accent glow along the top edge of the hero card.
@@ -190,7 +216,7 @@ fn running(app: &mut App, ui: &mut Ui) {
                         parts.push(format!("@{a}"));
                     }
                     if let Some(l) = &inst.location {
-                        parts.push(format!("📍 {l}"));
+                        parts.push(format!("{} {l}", icon::MAP_PIN));
                     } else if let Some(ip) = &inst.server_ip {
                         parts.push(ip.clone());
                     }
@@ -233,7 +259,7 @@ fn game_grid(app: &mut App, ui: &mut Ui, places: &[u64]) {
                             None => {
                                 let (r, _) = ui.allocate_exact_size(Vec2::splat(tile_w), egui::Sense::hover());
                                 ui.painter().rect_filled(r, 10.0, pal.card_hover);
-                                ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, "🎮", egui::FontId::proportional(34.0), pal.text_weak);
+                                ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, icon::GAME_CONTROLLER, egui::FontId::proportional(40.0), pal.text_weak);
                             }
                         }
                         let name = game.map(|g| g.name.clone()).unwrap_or_else(|| format!("Place {place}"));
@@ -243,16 +269,16 @@ fn game_grid(app: &mut App, ui: &mut Ui, places: &[u64]) {
                         }
                         ui.horizontal(|ui| {
                             if ui
-                                .add(egui::Button::new(RichText::new("▶ Play").color(pal.on_accent)).fill(pal.accent).corner_radius(8))
+                                .add(egui::Button::new(RichText::new(format!("{} Play", icon::PLAY)).color(pal.on_accent)).fill(pal.accent).corner_radius(8))
                                 .clicked()
                             {
                                 launch = Some(place);
                             }
                             let fav = app.settings.favorite_places.contains(&place);
-                            if ui.add(egui::Button::new(if fav { "★" } else { "☆" }).frame(false)).on_hover_text("Favorite").clicked() {
+                            if ui.add(egui::Button::new(RichText::new(icon::STAR).size(17.0).color(if fav { pal.warn } else { pal.text_weak })).frame(false)).on_hover_text("Favorite").clicked() {
                                 toggle_fav = Some(place);
                             }
-                            if ui.add(egui::Button::new("🌐").frame(false)).on_hover_text("Browse servers").clicked() {
+                            if ui.add(egui::Button::new(RichText::new(icon::GLOBE_HEMISPHERE_WEST).size(17.0).color(pal.text_weak)).frame(false)).on_hover_text("Browse servers").clicked() {
                                 browse = Some(place);
                             }
                         });
@@ -276,14 +302,5 @@ fn game_grid(app: &mut App, ui: &mut Ui, places: &[u64]) {
         app.servers.input = p.to_string();
         super::servers::load(app, &ctx, p);
         app.page = Page::Servers;
-    }
-}
-
-pub fn compact(n: u64) -> String {
-    match n {
-        0..=999 => n.to_string(),
-        1_000..=999_999 => format!("{:.1}K", n as f64 / 1e3),
-        1_000_000..=999_999_999 => format!("{:.1}M", n as f64 / 1e6),
-        _ => format!("{:.1}B", n as f64 / 1e9),
     }
 }
