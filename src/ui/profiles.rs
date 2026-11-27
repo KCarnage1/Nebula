@@ -195,6 +195,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                     p.name = unique_name(app, if p.name.is_empty() { "Imported" } else { &p.name });
                     // Paths from someone else's PC won't exist here.
                     p.customization.font_path = None;
+                    // Extension entries must name a pack installed on this PC.
+                    p.customization.extensions.retain(|e| crate::mods::is_valid_extension(e));
                     if matches!(p.customization.cursor, CursorChoice::Image(_)) {
                         p.customization.cursor = CursorChoice::Default;
                     }

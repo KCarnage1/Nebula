@@ -237,6 +237,12 @@ pub fn apply_overlay(version_dir: &Path, sources: &[PathBuf]) -> anyhow::Result<
         let mut files = Vec::new();
         walk(src, Path::new(""), &mut files);
         for rel in files {
+            // Executables are never overlaid: the launcher runs the client binary
+            // from this folder, so replacing it would run arbitrary code.
+            if rel.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) {
+                log::warn!("ignored executable in mod source: {}", rel.display());
+                continue;
+            }
             let key = rel_key(&rel);
             let target = version_dir.join(&rel);
             if !applied.files.contains(&key) {
@@ -285,10 +291,21 @@ pub fn import_extension(src: &Path) -> anyhow::Result<String> {
 }
 
 /// All overlay sources for a launch, lowest priority first.
+/// True if `name` is a plain folder name of an installed extension pack.
+/// Rejects absolute, UNC, drive and `..` paths so a shared profile can never
+/// point the overlay at a folder outside the Extensions directory.
+pub fn is_valid_extension(name: &str) -> bool {
+    let mut comps = Path::new(name).components();
+    let single = matches!((comps.next(), comps.next()), (Some(std::path::Component::Normal(_)), None));
+    single
+        && !name.contains(['/', '\\', ':'])
+        && list_extensions().iter().any(|e| e == name)
+}
+
 pub fn sources_for(custom: &Customization, generated: PathBuf) -> Vec<PathBuf> {
     let p = paths::get();
     let mut v = vec![p.mods.clone()];
-    for ext in &custom.extensions {
+    for ext in custom.extensions.iter().filter(|e| is_valid_extension(e)) {
         v.push(p.extensions.join(ext));
     }
     v.push(generated);
@@ -308,6 +325,26 @@ mod tests {
         let arm = c + style.gap as u32 + 3;
         assert!(img.get_pixel(arm, c)[3] > 200, "arm should be opaque");
         assert_eq!(img.get_pixel(0, 0)[3], 0);
+    }
+
+    #[test]
+    fn extension_names_cannot_escape() {
+        for bad in ["..", "../x", "..\\x", "C:\\evil", "\\\\host\\share", "/abs", "a/b", "a:b", ""] {
+            assert!(!is_valid_extension(bad), "{bad:?} must be rejected");
+        }
+    }
+
+    #[test]
+    fn overlay_skips_executables() {
+        let base = std::env::temp_dir().join(format!("nebula-exe-{}", std::process::id()));
+        let (ver, src) = (base.join("ver"), base.join("src"));
+        std::fs::create_dir_all(&ver).unwrap();
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(ver.join("RobloxPlayerBeta.exe"), "real").unwrap();
+        std::fs::write(src.join("RobloxPlayerBeta.exe"), "evil").unwrap();
+        assert_eq!(apply_overlay(&ver, &[src]).unwrap(), 0);
+        assert_eq!(std::fs::read_to_string(ver.join("RobloxPlayerBeta.exe")).unwrap(), "real");
+        std::fs::remove_dir_all(base).ok();
     }
 
     #[test]
