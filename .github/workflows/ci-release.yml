@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
     tags: ["v*", "nightly-*"]
+  release:
+    types: [published]
   pull_request:
   workflow_dispatch:
 
@@ -29,7 +31,7 @@ jobs:
         run: cargo build --release
         env:
           # Lets the in-app updater recognise the nightly it is running.
-          NEBULA_BUILD_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          NEBULA_BUILD_TAG: ${{ github.event.release.tag_name || (github.ref_type == 'tag' && github.ref_name) || '' }}
 
       - uses: actions/upload-artifact@v4
         with:
@@ -37,9 +39,10 @@ jobs:
           path: target/release/nebula.exe
 
       - name: Publish release
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ github.event.release.tag_name || github.ref_name }}
           files: target/release/nebula.exe
           prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true
