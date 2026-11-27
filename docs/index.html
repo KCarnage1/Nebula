@@ -77,6 +77,7 @@
     background: var(--accent); color: var(--on-accent); border-radius: 8px; padding: 8px 14px; font-size: 15px;
   }
   .btn:hover { filter: brightness(1.08); }
+  .btn:active { transform: translateY(1px); }
   .btn svg { width: 18px; height: 18px; }
   .btn-lg { padding: 14px 22px; font-size: 18px; border-radius: 10px; }
 
@@ -114,6 +115,22 @@
   summary::after { content: "+"; color: var(--muted); font-size: 22px; line-height: 1; }
   details[open] summary::after { content: "\2212"; }
   details p { margin: 0 0 18px; color: var(--muted); }
+
+  /* Motion. Each one has a job; none loops; all off for reduced motion. */
+  @media (prefers-reduced-motion: no-preference) {
+    /* Theme switch crossfades instead of flashing. */
+    body, header, .shot, code, .icon-btn { transition: background-color .25s ease, color .25s ease, border-color .25s ease; }
+    .btn { transition: filter .15s ease, transform .1s ease; }
+    /* FAQ answers slide open (browsers without ::details-content just open). */
+    :root { interpolate-size: allow-keywords; }
+    details::details-content { height: 0; overflow: hidden; transition: height .25s ease, content-visibility .25s allow-discrete; }
+    details[open]::details-content { height: auto; }
+    summary::after { transition: transform .25s ease; }
+    details[open] summary::after { transform: rotate(180deg); }
+    /* Feature blocks rise into place once, the first time they scroll into view. */
+    .js .reveal { opacity: 0; transform: translateY(12px); transition: opacity .5s ease, transform .5s ease; }
+    .js .reveal.seen { opacity: 1; transform: none; }
+  }
   code { font-size: 0.9em; background: var(--surface); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; }
 
   footer { border-top: 1px solid var(--line); padding: 28px 0 40px; font-size: 14px; color: var(--muted); }
@@ -171,7 +188,7 @@
       <h2 class="section-title">What it does</h2>
       <p class="section-sub">Everything below is in the current release.</p>
 
-      <div class="row">
+      <div class="reveal row">
         <div>
           <h3>FastFlags that tell you if they work</h3>
           <p>Since September 2025 Roblox only applies flags on its local allowlist. Nebula marks every flag as allowlisted or ignored, so you stop guessing why a setting did nothing.</p>
@@ -183,7 +200,7 @@
         </div>
       </div>
 
-      <div class="row flip">
+      <div class="reveal row flip">
         <div>
           <h3>Frame rate and hardware</h3>
           <p>Raise the frame cap to match your monitor, pick Direct3D 11, Vulkan or OpenGL, and set CPU priority or a processor limit for the Roblox process. Turning the FPS unlocker off restores the cap you had before.</p>
@@ -194,7 +211,7 @@
         </div>
       </div>
 
-      <div class="pair">
+      <div class="reveal pair">
         <div>
           <div class="shot">
             <img class="shot-dark" src="site/customize-dark.webp" alt="The crosshair designer with a live preview" width="1240" height="820" loading="lazy">
@@ -213,7 +230,7 @@
         </div>
       </div>
 
-      <div class="row">
+      <div class="reveal row">
         <div>
           <h3>Play history and Discord</h3>
           <p>Nebula reads the Roblox client log to see which game and server you joined. It keeps a daily play-time chart and shows the game, region and a join button on your Discord profile.</p>
@@ -228,7 +245,7 @@
       </div>
 
       <h3 style="font-size:24px;margin-bottom:16px">Also in Nebula</h3>
-      <ul class="also">
+      <ul class="also reveal">
         <li><strong>Server browser.</strong> Ranks public servers by ping, server FPS and how full they are, then joins the best one.</li>
         <li><strong>Multiple accounts.</strong> Saved sessions are encrypted with Windows DPAPI and only sent to roblox.com.</li>
         <li><strong>Multiple clients.</strong> Run more than one Roblox window at a time.</li>
@@ -280,6 +297,15 @@
 </footer>
 
 <script>
+  // Reveal feature blocks once. Without IntersectionObserver they simply show.
+  if ("IntersectionObserver" in window) {
+    document.documentElement.classList.add("js");
+    const seen = new IntersectionObserver(entries => entries.forEach(e => {
+      if (e.isIntersecting) { e.target.classList.add("seen"); seen.unobserve(e.target); }
+    }), { rootMargin: "0px 0px -10% 0px" });
+    document.querySelectorAll(".reveal").forEach(el => seen.observe(el));
+  }
+
   // Theme toggle: system by default, then whatever the visitor picks.
   document.getElementById("theme").addEventListener("click", () => {
     const root = document.documentElement;
