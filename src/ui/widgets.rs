@@ -23,14 +23,6 @@ pub fn card<R>(ui: &mut Ui, pal: &Palette, add: impl FnOnce(&mut Ui) -> R) -> R 
             ui.set_width(ui.available_width());
             add(ui)
         });
-    // Border warms toward the accent while the pointer is over the card.
-    let rect = shown.response.rect;
-    let hover = ui.ctx().animate_bool(shown.response.id.with("card-hover"), ui.rect_contains_pointer(rect));
-    if hover > 0.0 {
-        let a = pal.accent;
-        let edge = Color32::from_rgba_unmultiplied(a.r(), a.g(), a.b(), (hover * 90.0) as u8);
-        ui.painter().rect_stroke(rect, 16.0, Stroke::new(1.0f32, edge), egui::StrokeKind::Inside);
-    }
     shown.inner
 }
 
@@ -135,8 +127,8 @@ pub fn badge(ui: &mut Ui, pal: &Palette, text: &str, color: Color32) -> Response
     egui::Frame::new()
         .fill(fill)
         .stroke(Stroke::new(1.0f32, tint(color, 70)))
-        .corner_radius(CornerRadius::same(255))
-        .inner_margin(Margin::symmetric(8, 2))
+        .corner_radius(CornerRadius::same(6))
+        .inner_margin(Margin::symmetric(7, 2))
         .show(ui, |ui| ui.label(RichText::new(text).size(12.0).color(ink)))
         .response
 }

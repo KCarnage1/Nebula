@@ -113,7 +113,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                             ui.label(RichText::new("Roblox defaults").size(12.0).color(pal.text_weak));
                         }
                         for c in chips {
-                            badge(ui, &pal, &c, pal.accent);
+                            badge(ui, &pal, &c, pal.text_weak);
                         }
                     });
                 });
@@ -130,7 +130,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                     if ghost_button(ui, &pal, "Rename").clicked() {
                         action = Some((i, Action::Rename));
                     }
-                    if !is_active && primary_button(ui, &pal, "Activate", Vec2::new(90.0, 30.0)).clicked() {
+                    if !is_active && ghost_button(ui, &pal, "Activate").clicked() {
                         action = Some((i, Action::Activate));
                     }
                 });

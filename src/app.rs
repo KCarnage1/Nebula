@@ -60,7 +60,7 @@ impl Page {
             Page::Home => egui_phosphor::regular::HOUSE,
             Page::Servers => egui_phosphor::regular::GLOBE_HEMISPHERE_WEST,
             Page::Flags => egui_phosphor::regular::FLAG,
-            Page::Performance => egui_phosphor::regular::LIGHTNING,
+            Page::Performance => egui_phosphor::regular::GAUGE,
             Page::Customize => egui_phosphor::regular::PALETTE,
             Page::Accounts => egui_phosphor::regular::USER_CIRCLE,
             Page::Profiles => egui_phosphor::regular::STACK,

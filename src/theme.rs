@@ -4,14 +4,15 @@
 use crate::config::{AccentMode, Settings, ThemeMode};
 use egui::{Color32, CornerRadius, Shadow, Stroke, Visuals};
 
-/// Accent presets. "Nebula" is the Gaming palette primary (#7C3AED).
+/// Accent presets. Ember is the brand color: one warm signal on neutral surfaces,
+/// used for the primary action and live controls only.
 pub const ACCENTS: [(&str, [u8; 3]); 6] = [
-    ("Nebula", [124, 58, 237]),
-    ("Glacier", [34, 211, 238]),
-    ("Emerald", [16, 185, 129]),
-    ("Ember", [249, 115, 22]),
-    ("Rose", [244, 63, 94]),
+    ("Ember", [255, 106, 26]),
+    ("Signal", [61, 220, 132]),
     ("Cobalt", [59, 130, 246]),
+    ("Rose", [244, 63, 94]),
+    ("Violet", [139, 92, 246]),
+    ("Sand", [214, 180, 120]),
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -76,39 +77,39 @@ pub fn palette(settings: &Settings, wallpaper_accent: Option<[u8; 3]>) -> Palett
     };
     let a = adapt_accent(base, dark);
     let on_accent = if luminance(a) > 0.45 { Color32::from_rgb(12, 12, 16) } else { Color32::WHITE };
-    // Surfaces follow a "Modern Dark" ramp: deep indigo, never pure black.
+    // Warm neutral surfaces: the accent is the only saturated color on screen.
     if dark {
         Palette {
             dark,
-            bg: Color32::from_rgb(15, 15, 35),
-            panel: Color32::from_rgb(19, 19, 42),
-            card: Color32::from_rgb(30, 28, 53),
-            card_hover: Color32::from_rgb(39, 39, 59),
-            stroke: Color32::from_rgb(46, 44, 72),
-            text: Color32::from_rgb(226, 232, 240),
-            text_weak: Color32::from_rgb(148, 163, 184),
+            bg: Color32::from_rgb(19, 18, 17),
+            panel: Color32::from_rgb(24, 23, 22),
+            card: Color32::from_rgb(30, 29, 27),
+            card_hover: Color32::from_rgb(38, 37, 34),
+            stroke: Color32::from_rgb(48, 46, 42),
+            text: Color32::from_rgb(237, 234, 228),
+            text_weak: Color32::from_rgb(166, 161, 152),
             accent: rgb(a),
-            accent_soft: Color32::from_rgba_unmultiplied(a[0], a[1], a[2], 40),
+            accent_soft: Color32::from_rgba_unmultiplied(a[0], a[1], a[2], 36),
             on_accent,
-            good: Color32::from_rgb(34, 197, 94),
-            warn: Color32::from_rgb(245, 158, 11),
-            bad: Color32::from_rgb(239, 68, 68),
+            good: Color32::from_rgb(74, 222, 128),
+            warn: Color32::from_rgb(250, 204, 21),
+            bad: Color32::from_rgb(248, 113, 113),
         }
     } else {
         Palette {
             dark,
-            bg: Color32::from_rgb(245, 245, 250),
-            panel: Color32::from_rgb(250, 250, 253),
+            bg: Color32::from_rgb(246, 245, 242),
+            panel: Color32::from_rgb(240, 238, 234),
             card: Color32::WHITE,
-            card_hover: Color32::from_rgb(241, 241, 248),
-            stroke: Color32::from_rgb(226, 232, 240),
-            text: Color32::from_rgb(15, 23, 42),
-            text_weak: Color32::from_rgb(71, 85, 105),
+            card_hover: Color32::from_rgb(242, 240, 236),
+            stroke: Color32::from_rgb(227, 224, 218),
+            text: Color32::from_rgb(26, 25, 23),
+            text_weak: Color32::from_rgb(94, 90, 83),
             accent: rgb(a),
-            accent_soft: Color32::from_rgba_unmultiplied(a[0], a[1], a[2], 30),
+            accent_soft: Color32::from_rgba_unmultiplied(a[0], a[1], a[2], 28),
             on_accent,
             good: Color32::from_rgb(21, 128, 61),
-            warn: Color32::from_rgb(180, 83, 9),
+            warn: Color32::from_rgb(161, 98, 7),
             bad: Color32::from_rgb(220, 38, 38),
         }
     }
@@ -146,9 +147,9 @@ pub fn apply(ctx: &egui::Context, p: &Palette) {
     w.inactive.fg_stroke = Stroke::new(1.0f32, p.text);
     w.inactive.corner_radius = r;
 
-    w.hovered.bg_fill = p.accent_soft;
-    w.hovered.weak_bg_fill = p.accent_soft;
-    w.hovered.bg_stroke = Stroke::new(1.0f32, p.accent);
+    w.hovered.bg_fill = p.card_hover;
+    w.hovered.weak_bg_fill = p.card_hover;
+    w.hovered.bg_stroke = Stroke::new(1.0f32, p.text_weak);
     w.hovered.fg_stroke = Stroke::new(1.5f32, p.text);
     w.hovered.corner_radius = r;
 

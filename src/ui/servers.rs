@@ -87,7 +87,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let best = app.servers.list.iter().find(|s| s.score.is_finite()).cloned();
                 ui.add_enabled_ui(best.is_some(), |ui| {
-                    if primary_button(ui, &pal, &format!("{}  Join best server", icon::LIGHTNING), Vec2::new(180.0, 36.0)).clicked() {
+                    if primary_button(ui, &pal, "Join best server", Vec2::new(180.0, 36.0)).clicked() {
                         if let Some(s) = &best {
                             app.launch(&ctx, LaunchTarget::Place { place_id: place, job_id: Some(s.id.clone()) });
                         }

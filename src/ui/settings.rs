@@ -49,7 +49,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         section(ui, &pal, "Keyboard shortcuts", "");
         egui::Grid::new("keys").num_columns(2).spacing([24.0, 6.0]).show(ui, |ui| {
             for (k, d) in [("Ctrl + Enter", "Launch Roblox with the active profile"), ("Ctrl + 1 … 9", "Switch to profile 1–9")] {
-                badge(ui, &pal, k, pal.accent);
+                badge(ui, &pal, k, pal.text_weak);
                 ui.label(RichText::new(d).color(pal.text));
                 ui.end_row();
             }

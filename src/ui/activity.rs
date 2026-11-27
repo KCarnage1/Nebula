@@ -22,7 +22,7 @@ fn minutes_label(m: f64) -> String {
 }
 
 /// Vertical bar chart of minutes played per day, with hover tooltips.
-fn daily_chart(ui: &mut Ui, pal: &Palette, data: &[(chrono::NaiveDate, f64)], grow: f32) {
+fn daily_chart(ui: &mut Ui, pal: &Palette, data: &[(chrono::NaiveDate, f64)]) {
     let height = 210.0;
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
     let painter = ui.painter_at(rect);
@@ -53,10 +53,7 @@ fn daily_chart(ui: &mut Ui, pal: &Palette, data: &[(chrono::NaiveDate, f64)], gr
     let mut tip = None;
     for (i, (day, mins)) in data.iter().enumerate() {
         let cx = plot.left() + slot * (i as f32 + 0.5);
-        // Bars rise in a stagger from left to right as the page opens.
-        let stagger = ((grow * 1.6) - i as f32 / n * 0.6).clamp(0.0, 1.0);
-        let h = (plot.height() * (*mins / max) as f32 * super::anim::ease_out_cubic(stagger))
-            .max(if *mins > 0.0 && stagger > 0.0 { 3.0 } else { 0.0 });
+        let h = (plot.height() * (*mins / max) as f32).max(if *mins > 0.0 { 3.0 } else { 0.0 });
         let bar = egui::Rect::from_min_max(egui::pos2(cx - bar_w / 2.0, plot.bottom() - h), egui::pos2(cx + bar_w / 2.0, plot.bottom()));
         let column = egui::Rect::from_min_max(egui::pos2(cx - slot / 2.0, plot.top()), egui::pos2(cx + slot / 2.0, plot.bottom()));
         let hovered = hover.is_some_and(|p| column.contains(p));
@@ -88,7 +85,7 @@ fn daily_chart(ui: &mut Ui, pal: &Palette, data: &[(chrono::NaiveDate, f64)], gr
 }
 
 /// Horizontal bars for the most-played experiences, direct-labeled.
-fn top_games(ui: &mut Ui, pal: &Palette, games: &[(String, f64)], grow: f32) {
+fn top_games(ui: &mut Ui, pal: &Palette, games: &[(String, f64)]) {
     let max = games.iter().map(|g| g.1).fold(0.0, f64::max).max(0.01);
     for (name, hours) in games {
         ui.horizontal(|ui| {
@@ -97,7 +94,7 @@ fn top_games(ui: &mut Ui, pal: &Palette, games: &[(String, f64)], grow: f32) {
             let w = (ui.available_width() - 80.0).max(40.0);
             let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 14.0), Sense::hover());
             let mut bar = rect;
-            bar.set_width((rect.width() * (*hours / max) as f32 * grow).max(4.0));
+            bar.set_width((rect.width() * (*hours / max) as f32).max(4.0));
             ui.painter().rect_filled(bar, CornerRadius { nw: 0, sw: 0, ne: 4, se: 4 }, pal.accent);
             resp.on_hover_text(format!("{name}: {:.1} hours", hours));
             ui.label(RichText::new(minutes_label(hours * 60.0)).size(12.5).color(pal.text_weak));
@@ -127,16 +124,14 @@ pub fn show(app: &mut App, ui: &mut Ui) {
 
     card(ui, &pal, |ui| {
         section(ui, &pal, "Play time, last 14 days", "");
-        let grow = super::anim::progress(ui.ctx(), app.page_since, 0.9, app.settings.reduce_motion);
-        daily_chart(ui, &pal, &last_14, grow);
+        daily_chart(ui, &pal, &last_14);
     });
     ui.add_space(12.0);
 
     if !top.is_empty() {
         card(ui, &pal, |ui| {
             section(ui, &pal, "Most played", "Total time per experience.");
-            let grow = super::anim::progress(ui.ctx(), app.page_since, 0.7, app.settings.reduce_motion);
-            top_games(ui, &pal, &top, grow);
+            top_games(ui, &pal, &top);
         });
         ui.add_space(12.0);
     }

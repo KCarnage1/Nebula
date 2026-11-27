@@ -3,7 +3,7 @@ use super::widgets::*;
 use crate::app::{App, Page, ToastKind};
 use crate::launcher::LaunchTarget;
 use crate::{maintenance, roblox_api};
-use egui::{Align, Color32, CornerRadius, Layout, Margin, RichText, Stroke, Ui, Vec2};
+use egui::{Align, CornerRadius, Layout, Margin, RichText, Stroke, Ui, Vec2};
 
 pub fn show(app: &mut App, ui: &mut Ui) {
     let pal = app.pal;
@@ -95,18 +95,15 @@ pub fn show(app: &mut App, ui: &mut Ui) {
 fn hero(app: &mut App, ui: &mut Ui) {
     let pal = app.pal;
     let ctx = ui.ctx().clone();
-    let resp = egui::Frame::new()
+    egui::Frame::new()
         .fill(pal.card)
         .stroke(Stroke::new(1.0f32, pal.stroke))
         .corner_radius(CornerRadius::same(20))
         .inner_margin(Margin::same(28))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            // Background layer reserved before content, filled once the card's size is known.
-            let backdrop = ui.painter().add(egui::Shape::Noop);
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
-                    ui.label(strong("READY WHEN YOU ARE").size(12.0).color(pal.accent));
                     ui.label(display("Launch Roblox", 34.0).color(pal.text));
                     let p = app.profile();
                     ui.label(
@@ -154,45 +151,16 @@ fn hero(app: &mut App, ui: &mut Ui) {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let busy = app.launching.is_some();
                     let label = if busy { "Launching…".to_string() } else { format!("{}  Play", icon::PLAY) };
-                    let glow_slot = ui.painter().add(egui::Shape::Noop);
                     let play = ui
                         .add_enabled_ui(!busy, |ui| primary_button(ui, &pal, &label, Vec2::new(170.0, 56.0)).on_hover_text("Ctrl+Enter"))
                         .inner;
                     if play.clicked() {
                         app.launch(&ctx, LaunchTarget::App);
                     }
-                    if !app.settings.reduce_motion {
-                        // Breathing halo; brighter while hovered.
-                        let time = ui.input(|i| i.time) as f32;
-                        let breath = 0.5 + 0.5 * (time * 2.2).sin();
-                        let hover = ui.ctx().animate_bool(play.id.with("halo"), play.hovered());
-                        let grow = 3.0 + 5.0 * breath + 4.0 * hover;
-                        let alpha = (40.0 + 50.0 * breath + 70.0 * hover) as u8;
-                        let a = pal.accent;
-                        ui.painter().set(
-                            glow_slot,
-                            egui::Shape::rect_filled(
-                                play.rect.expand(grow),
-                                CornerRadius::same(12 + grow as u8),
-                                Color32::from_rgba_unmultiplied(a.r(), a.g(), a.b(), alpha / 3),
-                            ),
-                        );
-                    }
                 });
             });
-            if !app.settings.reduce_motion {
-                let rect = ui.min_rect().expand(27.0);
-                let time = ui.input(|i| i.time);
-                ui.painter().set(backdrop, egui::Shape::Vec(super::anim::nebula(rect, time, pal.accent, pal.dark)));
-                // Keep the ambient motion smooth without spinning the CPU.
-                ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
-            }
         })
         .response;
-    // Accent glow along the top edge of the hero card.
-    let r = resp.rect;
-    let glow = egui::Rect::from_min_max(r.left_top() + Vec2::new(24.0, 0.0), egui::pos2(r.right() - 24.0, r.top() + 2.0));
-    ui.painter().rect_filled(glow, 1.0, pal.accent);
 }
 
 fn running(app: &mut App, ui: &mut Ui) {

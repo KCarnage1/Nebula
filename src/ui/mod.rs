@@ -80,10 +80,9 @@ pub fn draw(app: &mut App, ctx: &egui::Context) {
             egui::ScrollArea::vertical().id_salt(app.page.label()).auto_shrink([false, false]).show(ui, |ui| {
                 let max_w = 1040.0f32.min(ui.available_width());
                 ui.set_max_width(max_w);
-                // Page enter: fade in while sliding up a few pixels.
-                let t = anim::progress(ui.ctx(), app.page_since, 0.28, app.settings.reduce_motion);
+                // A short fade marks the page switch; nothing else moves.
+                let t = anim::progress(ui.ctx(), app.page_since, 0.15, app.settings.reduce_motion);
                 ui.multiply_opacity(t);
-                ui.add_space((1.0 - t) * 16.0);
                 match app.page {
                     Page::Home => home::show(app, ui),
                     Page::Servers => servers::show(app, ui),
@@ -145,7 +144,7 @@ fn sidebar(app: &mut App, ctx: &egui::Context) {
                     egui::Align2::LEFT_CENTER,
                     page.icon(),
                     egui::FontId::proportional(18.0),
-                    if selected { pal.accent } else { color },
+                    color,
                 );
                 ui.painter().text(
                     rect.left_center() + Vec2::new(44.0, 0.0),
@@ -167,7 +166,7 @@ fn sidebar(app: &mut App, ctx: &egui::Context) {
                 ui.painter().set(
                     pill_slot,
                     egui::Shape::Vec(vec![
-                        egui::Shape::rect_filled(pill, 10.0, pal.accent_soft),
+                        egui::Shape::rect_filled(pill, 10.0, pal.card_hover),
                         egui::Shape::rect_filled(bar, 2.0, pal.accent),
                     ]),
                 );
@@ -198,7 +197,7 @@ fn chip(ui: &mut egui::Ui, pal: &crate::theme::Palette, icon: &str, text: &str) 
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                ui.label(RichText::new(icon).color(pal.accent));
+                ui.label(RichText::new(icon).color(pal.text_weak));
                 ui.add(egui::Label::new(RichText::new(text).size(12.5).color(pal.text)).truncate());
             });
         });
