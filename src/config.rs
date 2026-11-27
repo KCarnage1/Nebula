@@ -91,7 +91,7 @@ impl Default for Settings {
             reduce_motion: false,
             roblox_channel: "LIVE".into(),
             launcher_channel: UpdateChannel::Stable,
-            update_repo: String::new(),
+            update_repo: "KCarnage1/nebula".into(),
             auto_update_roblox: true,
             check_launcher_updates: true,
             active_profile: "Default".into(),

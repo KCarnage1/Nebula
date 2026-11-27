@@ -98,18 +98,18 @@ Nebula is released under the [MIT License][license]. Nebula is an independent pr
 [banner-dark]: docs/banner-dark.png#gh-dark-mode-only
 [showcase-home]: docs/showcase-home.png
 
-[badge-license]: https://img.shields.io/github/license/KCarnage1/nebula-launcher?style=flat-square
-[badge-build]: https://img.shields.io/github/actions/workflow/status/KCarnage1/nebula-launcher/ci-release.yml?branch=main&style=flat-square&label=builds
-[badge-downloads]: https://img.shields.io/github/downloads/KCarnage1/nebula-launcher/total?style=flat-square&color=7c3aed
-[badge-release]: https://img.shields.io/github/v/release/KCarnage1/nebula-launcher?style=flat-square&color=f43f5e
-[badge-stars]: https://img.shields.io/github/stars/KCarnage1/nebula-launcher?style=flat-square&color=dd9900
+[badge-license]: https://img.shields.io/github/license/KCarnage1/nebula?style=flat-square
+[badge-build]: https://img.shields.io/github/actions/workflow/status/KCarnage1/nebula/ci-release.yml?branch=main&style=flat-square&label=builds
+[badge-downloads]: https://img.shields.io/github/downloads/KCarnage1/nebula/total?style=flat-square&color=7c3aed
+[badge-release]: https://img.shields.io/github/v/release/KCarnage1/nebula?style=flat-square&color=f43f5e
+[badge-stars]: https://img.shields.io/github/stars/KCarnage1/nebula?style=flat-square&color=dd9900
 
 [license]: LICENSE
-[actions]: https://github.com/KCarnage1/nebula-launcher/actions
-[releases]: https://github.com/KCarnage1/nebula-launcher/releases
-[release-latest]: https://github.com/KCarnage1/nebula-launcher/releases/latest
-[stargazers]: https://github.com/KCarnage1/nebula-launcher/stargazers
-[issues]: https://github.com/KCarnage1/nebula-launcher/issues
+[actions]: https://github.com/KCarnage1/nebula/actions
+[releases]: https://github.com/KCarnage1/nebula/releases
+[release-latest]: https://github.com/KCarnage1/nebula/releases/latest
+[stargazers]: https://github.com/KCarnage1/nebula/stargazers
+[issues]: https://github.com/KCarnage1/nebula/issues
 [allowlist]: https://devforum.roblox.com/t/allowlist-for-local-client-configuration-via-fast-flags/3966569
 [phosphor]: https://phosphoricons.com
 [russo]: https://fonts.google.com/specimen/Russo+One
