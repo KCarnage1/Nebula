@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:orientation="vertical"
+    android:padding="24dp"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Drover — Discord voice unblock"
+        android:textSize="20sp"
+        android:textStyle="bold"
+        android:paddingBottom="8dp" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Routes only Discord's voice servers through an on-device trick. No server, no root. Android shows a VPN key icon because that's the only way an app can touch another app's packets."
+        android:textSize="13sp"
+        android:paddingBottom="16dp" />
+
+    <CheckBox
+        android:id="@+id/anySize"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Aggressive mode (apply trick to every new flow)" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Custom first packet (hex, optional):"
+        android:paddingTop="12dp" />
+
+    <EditText
+        android:id="@+id/custom"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="e.g. 13 37 ca fe"
+        android:inputType="text" />
+
+    <Button
+        android:id="@+id/start"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Start"
+        android:layout_marginTop="16dp" />
+
+    <Button
+        android:id="@+id/stop"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Stop" />
+
+    <TextView
+        android:id="@+id/status"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Idle."
+        android:paddingTop="20dp"
+        android:textSize="13sp" />
+</LinearLayout>
